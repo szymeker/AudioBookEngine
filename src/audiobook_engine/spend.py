@@ -31,6 +31,7 @@ class SpendTotals:
     reported_credits: int
     settled_credits: int
     held_credits: int
+    estimated_credits: int = 0
 
 
 @dataclass(frozen=True)
@@ -57,14 +58,15 @@ class SpendLedger:
             FROM synthesis_spend WHERE episode = ?""",
             (episode,),
         )
-        reported = settled = held = 0
+        reported = settled = held = estimated = 0
         for estimate, report, final in rows:
+            estimated += estimate
             reported += report or 0
             if final is None:
                 held += max(estimate, report or 0)
             else:
                 settled += final
-        return SpendTotals(reported, settled, held)
+        return SpendTotals(reported, settled, held, estimated)
 
     def unresolved(self, episode: str | None = None) -> tuple[SpendRequest, ...]:
         sql = "SELECT * FROM synthesis_spend WHERE status = 'submitted'"

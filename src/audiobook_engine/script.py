@@ -206,6 +206,21 @@ class Room(StrictModel):
     wet_gain_db: float = 0
 
 
+SHA256 = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
+
+
+class MediaProvenance(StrictModel):
+    source: NonBlank
+    rights: NonBlank
+    synthetic: bool = False
+
+
+class ReleaseSettings(StrictModel):
+    synthetic: bool = False
+    cover: FilePath | None = None
+    media: dict[SHA256, MediaProvenance] = Field(default_factory=dict)
+
+
 class ProjectSettings(StrictModel):
     schema_version: Version1
     episodes: dict[Identifier, FilePath]
@@ -217,3 +232,4 @@ class ProjectSettings(StrictModel):
     assets: dict[Identifier, Asset] = Field(default_factory=dict)
     environments: list[Identifier] = Field(default_factory=lambda: ["studio"])
     rooms: dict[Identifier, Room] = Field(default_factory=dict)
+    release: ReleaseSettings | None = None

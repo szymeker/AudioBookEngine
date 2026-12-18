@@ -29,6 +29,12 @@ def _warn(message: str) -> None:
     typer.echo(f"Warning: {message}", err=True)
 
 
+def _show_error(exc: Exception) -> None:
+    typer.echo(str(exc), err=True)
+    for note in getattr(exc, "__notes__", ()):
+        typer.echo(note, err=True)
+
+
 @contextmanager
 def _take_errors():
     try:
@@ -104,23 +110,32 @@ def render(context: typer.Context, episode: str) -> None:
 
 
 @app.command()
-def build(context: typer.Context, episode: str) -> None:
+def build(
+    context: typer.Context, episode: str,
+    release_profile: Annotated[
+        bool, typer.Option("--release", help="Prepare a verified release candidate for listening approval."),
+    ] = False,
+) -> None:
     """Build a mastered WAV, MP3 listening copy and quality report from local media."""
     from audiobook_engine.build import BuildError, MissingTakesError, build_episode
     from audiobook_engine.preview import PreviewError
+    from audiobook_engine.release import build_release_candidate
 
     try:
-        result = build_episode(episode, context.obj)
+        builder = build_release_candidate if release_profile else build_episode
+        result = builder(episode, context.obj)
     except MissingTakesError as exc:
-        typer.echo(str(exc), err=True)
+        _show_error(exc)
         _report_estimate(exc.estimate)
         raise typer.Exit(1) from exc
     except (ProjectError, ScriptError, TakeError, PreviewError, BuildError, OSError) as exc:
-        typer.echo(str(exc), err=True)
+        _show_error(exc)
         raise typer.Exit(1) from exc
 
     for path in result.outputs:
         typer.echo(f"Wrote {path}")
+        if release_profile:
+            typer.echo(f"Release build ID: {path.name}")
     for warning in result.warnings:
         _warn(warning)
 
@@ -171,15 +186,49 @@ def select(
 def approve(
     context: typer.Context, episode: str, line_id: OptionalLine = None,
     take_set: Annotated[bool, typer.Option("--take-set", help="Approve the resolved take for every line.")] = False,
+    mix: Annotated[str | None, typer.Option(help="Release build ID reviewed on headphones and a small speaker.")] = None,
+    reviewer: Annotated[str | None, typer.Option(help="Name of the listening reviewer.")] = None,
+    notes: Annotated[str | None, typer.Option(help="Listening review notes.")] = None,
 ) -> None:
-    """Approve and lock the take currently used for each requested line."""
-    if bool(line_id) == take_set:
-        raise typer.BadParameter("Specify one dialogue line or --take-set.")
+    """Approve dialogue takes or record listening approval for a release candidate."""
+    if sum((line_id is not None, take_set, mix is not None)) != 1:
+        raise typer.BadParameter("Specify one dialogue line, --take-set or --mix BUILD_ID.")
+    if mix is not None:
+        from audiobook_engine.build import BuildError
+        from audiobook_engine.preview import PreviewError
+        from audiobook_engine.release import approve_mix
+
+        if not reviewer or not reviewer.strip():
+            raise typer.BadParameter("Provide --reviewer with --mix.")
+        try:
+            path = approve_mix(episode, mix, reviewer, context.obj, notes=notes)
+        except (ProjectError, ScriptError, TakeError, PreviewError, BuildError, OSError) as exc:
+            _show_error(exc)
+            raise typer.Exit(1) from exc
+        typer.echo(f"Approved release build {mix}. Wrote {path}")
+        return
+    if reviewer is not None or notes is not None:
+        raise typer.BadParameter("--reviewer and --notes apply to --mix.")
     with _take_session(context, episode) as session:
         line_ids = [line_id] if line_id else list(session.lines)
         approved = session.approve(*line_ids)
     for cue, take in zip(line_ids, approved):
         typer.echo(f"Approved take {take.id} for {cue}.")
+
+
+@app.command()
+def release(context: typer.Context, episode: str) -> None:
+    """Publish the current approved release package to the local workspace."""
+    from audiobook_engine.build import BuildError
+    from audiobook_engine.preview import PreviewError
+    from audiobook_engine.release import release_episode
+
+    try:
+        path = release_episode(episode, context.obj)
+    except (ProjectError, ScriptError, TakeError, PreviewError, BuildError, OSError) as exc:
+        _show_error(exc)
+        raise typer.Exit(1) from exc
+    typer.echo(f"Wrote {path}")
 
 
 @app.command()

@@ -105,10 +105,12 @@ export AUDIOBOOK_PROJECT="$HOME/Documents/ChatGPT/Audiobooki/project.yaml"
 ./audiobook select S01E01 J001 --take 2
 ./audiobook render S01E01
 ./audiobook approve S01E01 --take-set
+./audiobook build S01E01 --release
+./audiobook approve S01E01 --mix "$BUILD_ID" --reviewer "Producer name"
 ./audiobook release S01E01
 ```
 
-The example caps illustrate CLI syntax. Choose real limits after estimation. Review the rendered take set before approval. Bind approval to the plan, selected media and mix settings. A mix-only edit requires a new listening review while preserving approved individual takes. Release writes a local package only.
+The example caps illustrate CLI syntax. Choose real limits after estimation. Review the rendered take set before take approval. Listen to the release candidate on headphones and a small speaker and set `BUILD_ID` to the ID printed by `build --release` before approving the mix. Mix approval binds to the plan, selected media and mix settings. A mix-only edit requires a new listening review while preserving approved individual takes. Release writes a local package only.
 
 ## 6. Production acceptance tests
 

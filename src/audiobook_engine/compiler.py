@@ -214,6 +214,8 @@ def compile_script(episode: str, project: str | Path | None = None) -> Compilati
         plan["synthesis"] = workspace.settings.synthesis.model_dump(mode="json")
     if workspace.settings.budget:
         plan["budget"] = workspace.settings.budget.model_dump(mode="json")
+    if workspace.settings.release:
+        plan["release"] = workspace.settings.release.model_dump(mode="json", exclude_none=True)
 
     spoken = []
     track_kinds = {**_BUILTIN_TRACKS, **script.tracks}

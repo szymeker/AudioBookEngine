@@ -5,6 +5,19 @@ import os
 from pathlib import Path
 
 
+def publish_directory(staged: Path, destination: Path) -> bool:
+    """Atomically publish a complete immutable directory if its name is unclaimed."""
+    directory = os.open(destination.parent, os.O_RDONLY)
+    try:
+        fcntl.flock(directory, fcntl.LOCK_EX)
+        if destination.exists() or destination.is_symlink():
+            return False
+        staged.rename(destination)
+        return True
+    finally:
+        os.close(directory)
+
+
 def publish_outputs(staged: Path, *destinations: Path, managed_glob: str | None = None) -> None:
     previous = staged / ".previous"
     previous.mkdir()

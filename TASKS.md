@@ -101,11 +101,11 @@ The [runnable synthetic prologue](README.md#try-the-synthetic-prologue) also pas
 
 ## 09 Release
 
-- [ ] **09.1** Implement two-pass mastering. Measure the WAV and decoded MP3 independently against the [release profile](IMPLEMENTATION_PLAN.md#7-release-and-verification).
-- [ ] **09.2** Bind approval to the plan, selected media and mix. Test that mix edits invalidate listening approval while retaining approved takes.
-- [ ] **09.3** Check media provenance and exclude synthetic test fixtures. Review pronunciation, balance and silences on headphones and a small speaker.
-- [ ] **09.4** Package WAV, MP3s, transcript, SRT, timeline, HTML report, stems, supplied cover and manifest. Preserve the previous release on failure.
-- [ ] **09.5** Restore a backup into a clean workspace. Rebuild offline with pinned tools and compare timeline, transcript and decoded master PCM.
+- [x] **09.1** Verified two-pass mastering and independent WAV and decoded MP3 measurements against the [release profile](IMPLEMENTATION_PLAN.md#7-release-and-verification).
+- [x] **09.2** Verified that a mix edit invalidates listening approval and preserves approved individual takes.
+- [ ] **09.3 Blocked** The release checks verify media provenance and exclude marked test fixtures and fake-provider takes. Production listening review on headphones and a small speaker requires the approved scripts and recordings.
+- [x] **09.4** Verified the [local release package](README.md#prepare-and-export-a-release) and preservation of the previous release after technical QC and integrity failures.
+- [x] **09.5** Restored a test episode and its take state into a clean workspace. The offline rebuild reproduced the build ID, timeline, transcript, and every decoded master sample with the same tool versions.
 
 ## 10 Web studio
 
