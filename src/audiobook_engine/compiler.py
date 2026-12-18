@@ -180,6 +180,8 @@ def compile_script(episode: str, project: str | Path | None = None) -> Compilati
     plan["mode"] = script.mode or workspace.settings.mode
     if workspace.settings.synthesis:
         plan["synthesis"] = workspace.settings.synthesis.model_dump(mode="json")
+    if workspace.settings.budget:
+        plan["budget"] = workspace.settings.budget.model_dump(mode="json")
 
     spoken = []
     script_path = workspace.relative(document.file.path)

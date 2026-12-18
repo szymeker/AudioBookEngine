@@ -288,8 +288,11 @@ def test_concurrent_generation_deduplicates_an_identical_request(workspace):
 def test_cli_fake_generation_requires_opt_in_and_lists_candidates(workspace):
     _configure(workspace, "hybrid")
     (workspace / "overrides/F001.wav").unlink()
-    assert _run(workspace, "generate", "DEMO").exit_code == 2
-    assert not (workspace / ".audiobook").exists()
+    estimate = _run(workspace, "generate", "DEMO")
+    assert estimate.exit_code == 0, estimate.output
+    assert "Estimated credits" in estimate.output
+    with _session(workspace) as session:
+        assert not session.candidates("F001")
     generated = _run(workspace, "generate", "DEMO", "--fake")
     assert generated.exit_code == 0, generated.output
     assert "Generated test take" in generated.stdout and "F001" in generated.stdout

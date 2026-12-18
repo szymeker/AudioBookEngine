@@ -101,13 +101,66 @@ synthesis:
 
 Run `generate DEMO --fake` to fill missing test takes or `retake DEMO F001 --fake --variants 3` to add candidates. The fake provider produces short test tones. The request fingerprint covers the exact text, voice, language, effective emotion and voice settings, explicit `context`, provider, model and request format. `voice_settings` can be set on the synthesis configuration, character, emotion and line, in that order of precedence. Gain, timing and scene changes reuse the same take. Rendering and building use the local library and recordings offline.
 
+## Optional ElevenLabs synthesis
+
+Set `mode: hybrid` or `mode: automatic` and give each character that can be synthesized a `voice` set to its ElevenLabs voice ID. Add the synthesis and budget settings to `project.yaml`. Replace the placeholders with the verified rate, its date and the approved episode cap.
+
+```yaml
+synthesis:
+  provider: elevenlabs
+  model: eleven_multilingual_v2
+  request_format: wav_24000
+  rates:
+    eleven_multilingual_v2:
+      as_of: "YYYY-MM-DD"
+      credits_per_character: "ACCOUNT_RATE"
+budget:
+  episode_max_credits:
+    S01E01: APPROVED_EPISODE_CREDITS
+  max_variants_per_line: 3
+```
+
+The adapter accepts ElevenLabs WAV and MP3 output formats and stores generated takes as WAV. Use `voice_settings` for delivery parameters and `context.previous_text` or `context.next_text` for continuity. Emotion instructions remain production notes. For a model that supports inline audio tags, put them in the submitted text and include them in the estimate. [ElevenLabs Create speech reference](https://elevenlabs.io/docs/api-reference/text-to-speech/convert/)
+
+```bash
+./audiobook estimate S01E01
+./audiobook estimate S01E01 --character julka
+./audiobook estimate S01E01 J001 --variants 3
+./audiobook generate S01E01 --character julka --max-credits "${RUN_CREDITS:?set an approved run cap}"
+./audiobook retake S01E01 J001 --variants 3 --max-credits "${RUN_CREDITS:?set an approved run cap}"
+```
+
+Without `--max-credits`, `generate` and `retake` print the same offline estimate. The estimate counts text characters including punctuation and whitespace, rounds predicted credits up per request and reuses compatible cached takes. When two missing lines have identical synthesis requests, generation submits one request. To display a currency estimate, add `price: {currency: PLN, per_credit: "YOUR_PRICE"}` to the model's rate. Provider-reported usage, settled credits and held reservations are shown separately. [ElevenLabs character counting](https://elevenlabs.io/docs/help-center/account/general/how-is-character-length-calculated)
+
+Paid commands read `ELEVENLABS_API_KEY` from the process environment. The full estimate must fit both the run cap and the remaining episode budget before the first call. The variant limit applies per line per run. Retakes create candidates while preserving the line's selection and approval. Cues marked `required_recording` stay in the local recording workflow.
+
+### Recover an interrupted request
+
+Each request is recorded in `.audiobook/state.sqlite3` before submission. A timeout, process crash, unusable response or usage discrepancy stops the batch. Submitted requests hold their estimated credits or the higher reported amount until reconciled, and further paid runs in the project are blocked. The next paid or reconciliation operation can release reservations that were never submitted.
+
+```bash
+./audiobook reconcile S01E01
+./audiobook reconcile S01E01 "$REQUEST_ID" --confirmed-credits "$VERIFIED_CREDITS"
+./audiobook reconcile S01E01 "$REQUEST_ID" --confirmed-credits "$VERIFIED_CREDITS" --audio recovered.wav
+```
+
+Match the unresolved request against the account history using the provider request ID when available, or its submission time, model, voice and line. Record zero credits only after confirming that the request incurred no charge. If the provider produced usable audio, recover it as WAV with `--audio` so a resumed generation can reuse it. When a usable take was already saved, settle the credit amount without supplying another WAV. [ElevenLabs generation history](https://elevenlabs.io/docs/api-reference/history/list) · [ElevenLabs usage response headers](https://elevenlabs.io/docs/api-reference/introduction/)
+
+### Optional one-line Polish smoke test
+
+1. Use a disposable project with `language: pl`, a short dialogue line such as “Jak brzmią te kroki?” and an authorized voice. Confirm that your account permits the intended audiobook use, the voice and model support Polish, and the account enables the chosen output format. Review the applicable terms and confirm whether provider history is available for reconciliation. [ElevenLabs terms](https://elevenlabs.io/terms-of-use) · [ElevenLabs Create speech reference](https://elevenlabs.io/docs/api-reference/text-to-speech/convert/)
+2. Verify the account's API credit rate and how its usage appears in the provider response and history. Enter the dated rate for the chosen model and the approved episode budget. Run `estimate DEMO F001` to inspect the charge for one request. [ElevenAPI pricing](https://elevenlabs.io/pricing/api) · [ElevenLabs usage response headers](https://elevenlabs.io/docs/api-reference/introduction/)
+3. After the operator explicitly approves the spend, set `ELEVENLABS_API_KEY` through the shell or a secret manager and run `./audiobook retake DEMO F001 --variants 1 --max-credits "${RUN_CREDITS:?set an approved run cap}"` against the disposable project. Check the stored WAV for Polish pronunciation and compare the estimated and recorded credits with account history. Use `reconcile` for any discrepancy before another paid request.
+
+Routine tests use a fake service with networking disabled.
+
 ## Build a listening copy
 
 ```bash
 ./audiobook --project /path/to/workspace build TRAILER
 ```
 
-`build` validates the script and checks all local cues before invoking FFmpeg. It uses only local media. A missing or invalid cue stops the build and identifies the event and source line. A failed build preserves the previous listening copy.
+`build` validates the script and checks all local cues before invoking FFmpeg. It uses only local media. A missing or invalid cue stops the build and identifies the event and source line. Missing dialogue takes also trigger an offline estimate. A failed build preserves the previous listening copy.
 
 Successful builds write four files under the episode's `output/build/` directory.
 

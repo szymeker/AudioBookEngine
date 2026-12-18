@@ -14,9 +14,11 @@ import soundfile as sf
 
 from audiobook_engine.compiler import compile_episode
 from audiobook_engine.output import publish_outputs
+from audiobook_engine.paid_synthesis import Estimate, estimate_synthesis
 from audiobook_engine.preview import (
     CHANNELS,
     FRAMES_PER_MS,
+    PreviewError,
     SAMPLE_RATE,
     schedule_episode,
     write_mix,
@@ -33,6 +35,12 @@ MP3_PADDING_FRAMES = 2 * 1152
 
 class BuildError(Exception):
     """The episode could not be built or the outputs failed technical checks."""
+
+
+class MissingTakesError(PreviewError):
+    def __init__(self, message: str, estimate: Estimate) -> None:
+        super().__init__(message)
+        self.estimate = estimate
 
 
 @dataclass(frozen=True)
@@ -111,7 +119,12 @@ def _check_audio(
 def build_episode(episode: str, project: str | Path | None = None) -> BuildResult:
     """Validate and export a listening copy from the current local media."""
     compilation = compile_episode(episode, project)
-    timeline, clips = schedule_episode(compilation)
+    try:
+        timeline, clips = schedule_episode(compilation)
+    except PreviewError as exc:
+        if compilation.plan["missing_takes"]:
+            raise MissingTakesError(str(exc), estimate_synthesis(compilation)) from exc
+        raise
     executable = shutil.which("ffmpeg")
     if executable is None:
         raise BuildError("ffmpeg was not found on PATH. Install FFmpeg to build a listening copy.")

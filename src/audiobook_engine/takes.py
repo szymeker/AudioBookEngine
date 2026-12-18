@@ -130,6 +130,12 @@ class TakeSession:
             status, issue = "needs_synthesis", "no compatible local take; run generate or add a recording"
         return Resolution(line, state, status, None, issue, tuple(warnings))
 
+    def resolve_character(self, character: str | None = None) -> tuple[Resolution, ...]:
+        line_ids = [line.id for line in self.lines.values() if character is None or line.event["character"] == character]
+        if character is not None and not line_ids:
+            raise TakeError(f"No dialogue for character {character!r} in this episode.")
+        return tuple(self.resolve(line_id) for line_id in line_ids)
+
     def _resolve_take(self, line: Line, state: LineState, warnings: list[str]) -> Take | None:
         has_override = line.override_path.is_file()
         applicable = self.mode != "automatic" or line.required_recording
@@ -241,9 +247,9 @@ class TakeSession:
             request_json=request.payload,
         )
 
-    def generate_missing(self, provider: FakeProvider) -> Generation:
+    def generate_missing(self, provider: FakeProvider, *, character: str | None = None) -> Generation:
         self._check_provider(provider)
-        resolutions = tuple(self.resolve(line_id) for line_id in self.lines)
+        resolutions = self.resolve_character(character)
         errors = [
             f"{result.line.location(self.library.root)}: {result.issue}"
             for result in resolutions if result.status in ("blocked", "unconfigured")

@@ -77,11 +77,11 @@ The [working script](fixtures/Funiu_TRAILER_AudiobookEngine_v1/episodes/TRAILER/
 
 ## 06 Optional synthesis
 
-- [ ] **06.1** Implement `estimate` with cache hits, characters, variants, missing recordings, dated rates and expected credits. Separate estimates from reported usage.
-- [ ] **06.2** Enforce run, episode and variant limits. Test that missing rates, missing caps and excessive estimates prevent paid calls.
-- [ ] **06.3** Connect ElevenLabs to `generate` and `retake`. Test character filtering, three variants, required recordings and credential redaction with a fake service.
-- [ ] **06.4** Reserve credits transactionally and save validated audio atomically. Simulate a crash after submission and verify recovery makes no duplicate request.
-- [ ] **06.5** Document the optional live test for one Polish line, covering account terms, model, voice, rates and explicit spending approval. Keep routine tests offline.
+- [x] **06.1** Implement `estimate` with cache hits, characters, variants, missing recordings, dated rates and expected credits. Separate estimates from reported usage.
+- [x] **06.2** Enforce run, episode and variant limits. Test that missing rates, missing caps and excessive estimates prevent paid calls.
+- [x] **06.3** Connect ElevenLabs to `generate` and `retake`. Test character filtering, three variants, required recordings and credential redaction with a fake service.
+- [x] **06.4** Reserve credits transactionally and save validated audio atomically. Simulate a crash after submission and verify recovery makes no duplicate request.
+- [x] **06.5** Document the [optional live test](README.md#optional-one-line-polish-smoke-test) for one Polish line, covering account terms, model, voice, rates and explicit spending approval. Keep routine tests offline.
 
 ## 07 Prologue
 

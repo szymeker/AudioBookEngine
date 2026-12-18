@@ -1,5 +1,7 @@
 """Version 1 authoring models for the production script and its project."""
 
+from datetime import date
+from decimal import Decimal
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
@@ -109,11 +111,31 @@ class Emotion(StrictModel):
     voice_settings: VoiceSettings | None = None
 
 
+RateAmount = Annotated[Decimal, Field(strict=False, gt=0, max_digits=12, decimal_places=8)]
+
+
+class CreditPrice(StrictModel):
+    currency: Annotated[str, StringConstraints(pattern=r"^[A-Z]{3}$")]
+    per_credit: RateAmount
+
+
+class SynthesisRate(StrictModel):
+    as_of: Annotated[date, Field(strict=False)]
+    credits_per_character: RateAmount
+    price: CreditPrice | None = None
+
+
 class SynthesisSettings(StrictModel):
     provider: Identifier
     model: NonBlank
     request_format: NonBlank = "wav"
     voice_settings: VoiceSettings = Field(default_factory=dict)
+    rates: dict[NonBlank, SynthesisRate] = Field(default_factory=dict)
+
+
+class SynthesisBudget(StrictModel):
+    episode_max_credits: dict[Identifier, Annotated[int, Field(gt=0)]] = Field(default_factory=dict)
+    max_variants_per_line: Annotated[int, Field(gt=0)] | None = None
 
 
 class Asset(StrictModel):
@@ -125,6 +147,7 @@ class ProjectSettings(StrictModel):
     episodes: dict[Identifier, FilePath]
     mode: ProductionMode = "manual"
     synthesis: SynthesisSettings | None = None
+    budget: SynthesisBudget | None = None
     cast: dict[Identifier, Character] = Field(default_factory=dict)
     emotions: dict[Identifier, Emotion] = Field(default_factory=dict)
     assets: dict[Identifier, Asset] = Field(default_factory=dict)

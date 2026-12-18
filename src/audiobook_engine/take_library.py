@@ -12,6 +12,7 @@ from tempfile import NamedTemporaryFile
 import soundfile as sf
 
 from audiobook_engine.audio import AudioError, read_samples
+from audiobook_engine.spend import SPEND_SCHEMA, SpendLedger
 
 
 class TakeError(Exception):
@@ -75,6 +76,7 @@ class TakeLibrary:
     def __init__(self, root: Path, database: sqlite3.Connection) -> None:
         self.root = root
         self._db = database
+        self.spend = SpendLedger(database)
 
     @classmethod
     @contextmanager
@@ -91,8 +93,11 @@ class TakeLibrary:
                 if version == 0:
                     for statement in _SCHEMA:
                         database.execute(statement)
-                    database.execute("PRAGMA user_version = 1")
-                elif version != 1:
+                if version in (0, 1):
+                    for statement in SPEND_SCHEMA:
+                        database.execute(statement)
+                    database.execute("PRAGMA user_version = 2")
+                elif version != 2:
                     raise TakeError(f"Unsupported take library version {version} in {path}.")
                 yield cls(root, database)
         except sqlite3.Error as exc:
