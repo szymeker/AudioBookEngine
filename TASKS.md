@@ -70,10 +70,10 @@ The [working script](fixtures/Funiu_TRAILER_AudiobookEngine_v1/episodes/TRAILER/
 
 ## 05 Take management
 
-- [ ] **05.1** Store immutable audio takes, checksums, selections and approvals in a local take library indexed by SQLite.
-- [ ] **05.2** Implement manual, hybrid and automatic resolution using the [take priority rules](IMPLEMENTATION_PLAN.md#4-voice-generation-and-cost-controls). Detect changed overrides and corrupt cache entries.
-- [ ] **05.3** Fingerprint the effective synthesis request. With a fake provider, verify that mix edits cause zero new requests and one independent line edit causes exactly one.
-- [ ] **05.4** Implement take selection, approval and explicit unlocking. Verify a new candidate preserves the selected take and changed text flags stale approval.
+- [x] **05.1** Store immutable audio takes, checksums, selections and approvals in a local take library indexed by SQLite.
+- [x] **05.2** Implement manual, hybrid and automatic resolution using the [take priority rules](IMPLEMENTATION_PLAN.md#4-voice-generation-and-cost-controls). Detect changed overrides and corrupt cache entries.
+- [x] **05.3** Fingerprint the effective synthesis request. With a fake provider, verify that mix edits cause zero new requests and one independent line edit causes exactly one.
+- [x] **05.4** Implement take selection, approval and explicit unlocking. Verify a new candidate preserves the selected take and changed text flags stale approval.
 
 ## 06 Optional synthesis
 

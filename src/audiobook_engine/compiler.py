@@ -158,8 +158,8 @@ def _stage(destination: Path, contents: bytes):
             staged.unlink(missing_ok=True)
 
 
-def compile_episode(episode: str, project: str | Path | None = None) -> Compilation:
-    """Validate a production and return its deterministic, project-relative plan."""
+def compile_script(episode: str, project: str | Path | None = None) -> Compilation:
+    """Compile authoring inputs and locate local overrides without opening the take library."""
     workspace = _load_workspace(episode, project)
     document = YamlInput.parse(InputFile.read(workspace.script))
     script = document.validate(Production)
@@ -177,7 +177,9 @@ def compile_episode(episode: str, project: str | Path | None = None) -> Compilat
     if source:
         inputs.append(source)
     plan["input_hashes"] = {workspace.relative(file.path): file.sha256 for file in inputs}
-    plan["missing_takes"] = []
+    plan["mode"] = script.mode or workspace.settings.mode
+    if workspace.settings.synthesis:
+        plan["synthesis"] = workspace.settings.synthesis.model_dump(mode="json")
 
     spoken = []
     script_path = workspace.relative(document.file.path)
@@ -197,8 +199,6 @@ def compile_episode(episode: str, project: str | Path | None = None) -> Compilat
                 override = workspace.episode_dir / "overrides" / f"{event.id}.wav"
                 if override.is_file():
                     planned["override_path"] = workspace.relative(override)
-                else:
-                    plan["missing_takes"].append(event.id)
             elif isinstance(event, Effect):
                 asset = workspace.settings.assets[event.asset]
                 location = workspace.manifest.location("assets", event.asset, "path")
@@ -211,6 +211,15 @@ def compile_episode(episode: str, project: str | Path | None = None) -> Compilat
     reading_copy = "\n\n".join(spoken) + ("\n" if spoken else "")
     plan["reading_copy_sha256"] = sha256(reading_copy.encode("utf-8")).hexdigest()
     return Compilation(workspace.project.root, workspace.episode_dir / "output", plan, reading_copy)
+
+
+def compile_episode(episode: str, project: str | Path | None = None) -> Compilation:
+    """Compile and annotate the plan with the current local take resolution."""
+    from audiobook_engine.takes import resolve_plan
+
+    compilation = compile_script(episode, project)
+    resolve_plan(compilation)
+    return compilation
 
 
 def import_episode_markdown(

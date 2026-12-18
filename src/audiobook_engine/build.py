@@ -118,7 +118,7 @@ def build_episode(episode: str, project: str | Path | None = None) -> BuildResul
 
     frames = timeline["total_frames"]
     duration_target = compilation.plan.get("duration_target")
-    warnings = []
+    warnings = list(compilation.plan["take_warnings"])
     if duration_target:
         minimum = duration_target["min_ms"]
         maximum = duration_target["max_ms"]

@@ -11,6 +11,8 @@ FilePath = Annotated[str, StringConstraints(pattern=r"^[^\x00\r\n]*[^\s\x00][^\x
 Milliseconds = Annotated[int, Field(ge=0)]
 PositiveMilliseconds = Annotated[int, Field(gt=0)]
 LineNumber = Annotated[int, Field(gt=0)]
+ProductionMode = Literal["manual", "hybrid", "automatic"]
+VoiceSettings = dict[str, bool | int | float | str]
 
 
 class StrictModel(BaseModel):
@@ -48,6 +50,9 @@ class Dialogue(ClipEvent):
     character: Identifier
     emotion: Identifier
     text: NonBlank
+    required_recording: bool = False
+    voice_settings: VoiceSettings = Field(default_factory=dict)
+    context: dict[str, str] = Field(default_factory=dict)
 
 
 class Effect(ClipEvent):
@@ -88,6 +93,7 @@ class Production(StrictModel):
     episode: Identifier
     title: NonBlank
     language: Identifier
+    mode: ProductionMode | None = None
     duration_target: DurationTarget | None = None
     scenes: Annotated[list[Scene], Field(min_length=1)]
 
@@ -95,10 +101,19 @@ class Production(StrictModel):
 class Character(StrictModel):
     name: NonBlank
     voice: NonBlank | None = None
+    voice_settings: VoiceSettings | None = None
 
 
 class Emotion(StrictModel):
     instruction: NonBlank | None = None
+    voice_settings: VoiceSettings | None = None
+
+
+class SynthesisSettings(StrictModel):
+    provider: Identifier
+    model: NonBlank
+    request_format: NonBlank = "wav"
+    voice_settings: VoiceSettings = Field(default_factory=dict)
 
 
 class Asset(StrictModel):
@@ -108,6 +123,8 @@ class Asset(StrictModel):
 class ProjectSettings(StrictModel):
     schema_version: Version1
     episodes: dict[Identifier, FilePath]
+    mode: ProductionMode = "manual"
+    synthesis: SynthesisSettings | None = None
     cast: dict[Identifier, Character] = Field(default_factory=dict)
     emotions: dict[Identifier, Emotion] = Field(default_factory=dict)
     assets: dict[Identifier, Asset] = Field(default_factory=dict)

@@ -33,7 +33,7 @@ export AUDIOBOOK_PROJECT="$HOME/Documents/ChatGPT/Audiobooki/project.yaml"
 ./audiobook --project docs/examples validate DEMO
 ```
 
-The command reads [the project manifest](docs/examples/project.yaml) and [the production script](docs/examples/production.yaml), then writes `output/plan.json` and `output/reading-copy.txt` under the episode directory. The plan includes the ordered events, resolved references, source locations, SHA-256 hashes of the authoring inputs and a list of dialogue IDs that need takes. This step checks effect IDs against the asset registry. The preview step reads and verifies the referenced WAVs.
+The command reads [the project manifest](docs/examples/project.yaml) and [the production script](docs/examples/production.yaml), then writes `output/plan.json` and `output/reading-copy.txt` under the episode directory. The plan includes the ordered events, resolved references, source locations, SHA-256 hashes of the authoring inputs, and the resolved take or a diagnostic for each dialogue cue. Validation checks effect IDs against the asset registry. Rendering also verifies effect WAVs and blocks on unusable takes.
 
 Use the demo manifest as a template. Each `episodes` entry maps an episode ID to a directory with `production.yaml` and, when available, the approved `source.md`. Declare cast members with a display `name` and optional `voice`, emotion presets with an optional `instruction`, and assets with a project-relative `path`. Register scene environments in the optional `environments` list, which defaults to `[studio]`.
 
@@ -66,6 +66,40 @@ The demo runs for 6.5 seconds. Its four test tones stand in for the intro, Funia
 For your own episode, put each dialogue take at `overrides/<event-id>.wav` in the episode directory and register effects under `assets` in the project manifest. The renderer accepts mono and stereo audio and writes a dry, stereo 48 kHz, 24-bit PCM preview to `output/preview.wav`. If a cue declares `duration_ms`, its resampled frame count must match exactly. The renderer reports missing or invalid media by cue and preserves the previous preview on input errors.
 
 `output/timeline.json` lists the start frame, exclusive end frame and cursor position after each event. It also records the total frame count and the WAV's SHA-256 hash. An overlay starts at the current cursor plus its delay, and any tail extending beyond the final event is included in the WAV.
+
+## Manage dialogue takes
+
+Put WAVs at `overrides/<line-id>.wav` under the episode directory. The first time the engine resolves one, it snapshots the WAV under `.audiobook/takes/` and records its SHA-256, dialogue revision and take ID in `.audiobook/state.sqlite3`. Back up the entire `.audiobook/` directory alongside the scripts and original media. Use `takes` to find the stored WAVs for auditioning.
+
+```bash
+./audiobook --project docs/examples takes DEMO F001
+./audiobook --project docs/examples select DEMO F001 --take 1
+./audiobook --project docs/examples approve DEMO F001
+./audiobook --project docs/examples unlock DEMO F001
+```
+
+Use the ID shown by `takes` when selecting a performance. `approve` locks the take used for that line, and `approve DEMO --take-set` locks all resolved lines together. Rendering includes the take IDs, provenance and checksums in the timeline. Mix edits retain line approvals. If an approved cue's text changes or its override is replaced, unlock the line, review the new take and approve it again. An approved snapshot remains available if you archive its original override WAV. If an unlocked override still contains the bytes first recorded against older dialogue, supply an updated WAV. Restore missing or corrupt snapshots from backup to preserve their take IDs and approvals.
+
+Set `mode` in `project.yaml` or override it in the episode's `production.yaml`.
+
+| Mode | Take resolution |
+| --- | --- |
+| `manual` (default) | Use approved takes, local overrides and compatible library takes. List any remaining WAVs needed by cue ID. |
+| `hybrid` | Use the same priority and allow explicit generation for dialogue still missing a take. |
+| `automatic` | Use approved takes, compatible selections and cached speech. Report unexpected override files. |
+
+Set `required_recording: true` on a dialogue event to require a local recording in every mode. An applicable override takes priority over an unlocked selection. Move that override out of the episode's `overrides/` directory to use the selection.
+
+For offline synthesis testing, set the project to `hybrid` or `automatic`, assign each test character a `voice`, and add this to `project.yaml`.
+
+```yaml
+synthesis:
+  provider: fake
+  model: tone-v1
+  request_format: wav
+```
+
+Run `generate DEMO --fake` to fill missing test takes or `retake DEMO F001 --fake --variants 3` to add candidates. The fake provider produces short test tones. The request fingerprint covers the exact text, voice, language, effective emotion and voice settings, explicit `context`, provider, model and request format. `voice_settings` can be set on the synthesis configuration, character, emotion and line, in that order of precedence. Gain, timing and scene changes reuse the same take. Rendering and building use the local library and recordings offline.
 
 ## Build a listening copy
 
