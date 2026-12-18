@@ -33,9 +33,59 @@ export interface Library {
   issues: { id: string; code: string; message: string }[];
 }
 
-interface FieldIssue {
+export interface FieldIssue {
   path: (string | number)[];
   message: string;
+  line: number | null;
+}
+
+export type CueType = "dialogue" | "recording" | "pause" | "environment" | "sfx" | "ambience" | "music";
+type ClipMode = "sequential" | "overlay";
+
+export interface Cue {
+  id: string;
+  type: CueType;
+  origin?: { line: number; end_line: number } | null;
+  character?: string;
+  emotion?: string;
+  text?: string;
+  transcript?: string;
+  duration_ms?: number | null;
+  environment?: string;
+  asset?: string;
+  mode?: ClipMode;
+  anchor?: { event: string; point?: "start" | "end"; offset_ms?: number } | null;
+}
+
+export interface Scene {
+  id: string;
+  environment: string;
+  events: Cue[];
+  directions?: { line: number; end_line: number; text: string }[];
+}
+
+export interface Production {
+  schema_version: 1;
+  episode: string;
+  title: string;
+  language: string;
+  scenes: Scene[];
+}
+
+export interface ScriptOptions {
+  speakers: Record<string, string>;
+  emotions: string[];
+  environments: string[];
+  assets: string[];
+}
+
+export interface EpisodeScript {
+  title: string;
+  revision: string;
+  production: Production | null;
+  yaml: string | null;
+  options: ScriptOptions;
+  issues: FieldIssue[];
 }
 
 export class ApiError extends Error {
@@ -73,6 +123,10 @@ function projectPath(id: string) {
   return `/projects/${encodeURIComponent(id)}`;
 }
 
+function scriptPath(id: string, episode: string) {
+  return `${projectPath(id)}/episodes/${encodeURIComponent(episode)}/script`;
+}
+
 export const api = {
   list: (signal?: AbortSignal) => request<Library>("/projects", signal),
   get: (id: string, signal?: AbortSignal) => request<Project>(projectPath(id), signal),
@@ -89,4 +143,12 @@ export const api = {
     request<Project>(`${projectPath(project.id)}/episodes/order`, undefined, "PUT", {
       revision: project.revision, episode_ids: episodeIds,
     }),
+  getScript: (id: string, episode: string, signal?: AbortSignal) =>
+    request<EpisodeScript>(scriptPath(id, episode), signal),
+  saveScript: (id: string, episode: string, revision: string, production: Production, markdown?: string) =>
+    request<EpisodeScript>(scriptPath(id, episode), undefined, "PUT", { revision, production, markdown }),
+  importScript: (id: string, episode: string, format: "markdown" | "yaml", text: string, markdown?: string) =>
+    request<{ production: Production; issues: FieldIssue[] }>(
+      `${scriptPath(id, episode)}/import`, undefined, "POST", { format, text, markdown },
+    ),
 };

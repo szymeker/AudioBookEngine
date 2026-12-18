@@ -1,16 +1,17 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { api } from "./api";
 import type { Library, Mode, Project, Summary } from "./api";
 import { ErrorMessage, errorMessage, ModeField } from "./components";
 import { ProjectEditor } from "./editor";
+import { OpenScript } from "./script-editor";
 import "./studio.css";
 
 function currentRoute() {
   const hash = window.location.hash;
   if (hash === "#new") return "new";
-  return /^#project\/([0-9a-f]{64})$/.exec(hash)?.[1] ?? "library";
+  return /^#project\/([0-9a-f]{64}(?:\/[A-Za-z0-9][A-Za-z0-9_-]*)?)$/.exec(hash)?.[1] ?? "library";
 }
 
 function CreateProject({ onCreate }: { onCreate: (project: Project) => void }) {
@@ -91,6 +92,10 @@ function OpenProject({ id, onUpdate }: { id: string; onUpdate: (project: Project
 
 function App() {
   const [route, setRoute] = useState(currentRoute);
+  const [projectId, episodeId] = route.split("/");
+  const activeHash = useRef(window.location.hash);
+  const scriptDirty = useRef(false);
+  const setScriptDirty = useCallback((dirty: boolean) => { scriptDirty.current = dirty; }, []);
   const [library, setLibrary] = useState<Library>();
   const [refresh, setRefresh] = useState(0);
   const [listError, setListError] = useState<string>();
@@ -98,7 +103,16 @@ function App() {
   const changedProjects = useRef(new Map<string, Summary>());
 
   useEffect(() => {
-    function syncRoute() { setRoute(currentRoute()); }
+    function syncRoute() {
+      if (window.location.hash === activeHash.current) return;
+      if (scriptDirty.current && !window.confirm("Leave the script and discard your unsaved changes?")) {
+        window.history.replaceState(null, "", activeHash.current);
+        return;
+      }
+      scriptDirty.current = false;
+      activeHash.current = window.location.hash;
+      setRoute(currentRoute());
+    }
     window.addEventListener("hashchange", syncRoute);
     return () => window.removeEventListener("hashchange", syncRoute);
   }, []);
@@ -162,7 +176,7 @@ function App() {
           {projects.length > 0 ? (
             <ul className="project-list">
               {projects.map(({ id, title }) => (
-                <li key={id}><a href={`#project/${id}`} aria-current={route === id ? "page" : undefined}>{title}</a></li>
+                <li key={id}><a href={`#project/${id}`} aria-current={projectId === id ? "page" : undefined}>{title}</a></li>
               ))}
             </ul>
           ) : !loading && !listError && <p className="library-empty">No projects in this workspace.</p>}
@@ -188,6 +202,8 @@ function App() {
                 <a className="button primary" href="#new">New project</a>
               </section>
             </>
+          ) : episodeId && projectId ? (
+            <OpenScript key={route} project={projectId} episode={episodeId} onDirty={setScriptDirty} />
           ) : <OpenProject key={route} id={route} onUpdate={recordProject} />}
         </div>
       </main>

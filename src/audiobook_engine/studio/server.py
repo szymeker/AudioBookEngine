@@ -18,10 +18,12 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException
 
 from audiobook_engine.studio.contracts import (
-    EpisodeAdd, EpisodeOrder, EpisodeRename, ErrorResponse, FieldIssue, MediaID, MediaUpload,
-    ProjectCreate, ProjectDetails, ProjectID, ProjectList, ProjectUpdate, StudioError,
+    EpisodeAdd, EpisodeOrder, EpisodeRename, EpisodeScript, ErrorResponse, FieldIssue, ImportedScript, MediaID,
+    MediaUpload, ProjectCreate, ProjectDetails, ProjectID, ProjectList, ProjectUpdate, ScriptImport, ScriptSave,
+    StudioError,
 )
 from audiobook_engine.studio.media import WAV_TYPE, upload_wav
+from audiobook_engine.studio.scripts import EpisodeScripts
 from audiobook_engine.studio.workspace import Workspace
 
 HOST = "127.0.0.1"
@@ -50,6 +52,7 @@ def create_app(
     workspace_root: Path, *, port: int = 8765, ui_dir: Path | None = None, open_browser: bool = False,
 ) -> FastAPI:
     workspace = Workspace(workspace_root)
+    scripts = EpisodeScripts(workspace)
     authority = f"{HOST}:{port}"
     origin = f"http://{authority}"
     bundle = ui_dir.expanduser().resolve() if ui_dir else Path(__file__).with_name("web")
@@ -151,6 +154,20 @@ def create_app(
     @api.patch("/projects/{project_id}/episodes/{episode_id}", dependencies=write, responses=_responses(404, 409))
     def rename_episode(project_id: ProjectID, episode_id: str, payload: EpisodeRename) -> ProjectDetails:
         return workspace.rename_episode(project_id, episode_id, payload)
+
+    script_path = "/projects/{project_id}/episodes/{episode_id}/script"
+
+    @api.get(script_path, responses=_responses(404))
+    def get_script(project_id: ProjectID, episode_id: str) -> EpisodeScript:
+        return scripts.get(project_id, episode_id)
+
+    @api.put(script_path, dependencies=write, responses=_responses(404, 409))
+    def save_script(project_id: ProjectID, episode_id: str, payload: ScriptSave) -> EpisodeScript:
+        return scripts.save(project_id, episode_id, payload)
+
+    @api.post(f"{script_path}/import", dependencies=write, responses=_responses(404))
+    def import_script(project_id: ProjectID, episode_id: str, payload: ScriptImport) -> ImportedScript:
+        return scripts.import_script(project_id, episode_id, payload)
 
     @api.post(
         "/projects/{project_id}/media", status_code=201, dependencies=write,

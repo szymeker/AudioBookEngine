@@ -1,6 +1,6 @@
 """Browser-facing Studio v1 request and response models."""
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import Field, StringConstraints, model_validator
 
@@ -79,6 +79,17 @@ class EpisodeOrder(RevisionRequest):
     episode_ids: list[Identifier]
 
 
+class ScriptSave(RevisionRequest):
+    production: dict
+    markdown: str | None = None
+
+
+class ScriptImport(StrictModel):
+    format: Literal["markdown", "yaml"]
+    text: str
+    markdown: str | None = None
+
+
 class MediaUpload(StrictModel):
     id: MediaID
     content_type: str
@@ -92,6 +103,28 @@ class FieldIssue(StrictModel):
     path: list[str | int]
     code: str
     message: str
+    line: int | None = None
+
+
+class ScriptOptions(StrictModel):
+    speakers: dict[str, str]
+    emotions: list[str]
+    environments: list[str]
+    assets: list[str]
+
+
+class ImportedScript(StrictModel):
+    production: dict
+    issues: list[FieldIssue]
+
+
+class EpisodeScript(StrictModel):
+    revision: SHA256
+    title: str
+    production: dict | None
+    yaml: str | None
+    options: ScriptOptions
+    issues: list[FieldIssue]
 
 
 class ErrorDetail(StrictModel):

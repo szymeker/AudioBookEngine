@@ -1,6 +1,6 @@
 # AudiobookEngine
 
-AudiobookEngine is a local Python engine and CLI for compiling scripts, managing takes, mixing audio and exporting releases. The browser Studio provides an offline project library for titles, cast and episode order. See the [Studio guide](docs/studio-api.md) for launch instructions and API contracts.
+AudiobookEngine is a local Python engine and CLI for compiling scripts, managing takes, mixing audio and exporting releases. The browser Studio provides an offline project library and episode script editor with Markdown and YAML imports. See the [Studio guide](docs/studio-api.md) for launch instructions and API contracts.
 
 Track work in the [task checklist](TASKS.md). The demo renders offline using four bundled synthetic WAVs.
 

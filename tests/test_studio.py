@@ -261,3 +261,156 @@ def test_serves_local_bundle_and_launcher_selects_workspace(tmp_path, monkeypatc
     result = CliRunner().invoke(app, ["studio", "--ui-dir", str(bundle), "--port", "8765", "--no-browser"])
     assert result.exit_code == 0, result.output
     assert calls == [(workspace, {"ui_dir": bundle, "port": 8765, "open_browser": False})]
+
+
+def demo_script_url(client, workspace):
+    shutil.copytree(DEMO, workspace, dirs_exist_ok=True, ignore=shutil.ignore_patterns("output", ".audiobook"))
+    project_id = client.get(f"{API}/projects").json()["projects"][0]["id"]
+    return f"{API}/projects/{project_id}/episodes/DEMO/script"
+
+
+def test_script_save_uses_engine_validation_and_preserves_existing_fields(client, tmp_path):
+    url = demo_script_url(client, tmp_path)
+    script = tmp_path / "production.yaml"
+    original = script.read_bytes()
+    opened = client.get(url).json()
+    draft = opened["production"]
+    first = draft["scenes"][0]["events"][0]
+    dialogue = next(event for event in draft["scenes"][0]["events"] if event["type"] == "dialogue")
+    first_id = first["id"]
+    first["id"] = dialogue["id"]
+    dialogue["character"] = "missing"
+    payload = {"revision": opened["revision"], "production": draft}
+    response = client.put(url, headers=WRITE, json=payload)
+    assert response.status_code == 422, response.text
+    issues = response.json()["error"]["fields"]
+    assert {tuple(issue["path"]) for issue in issues} == {
+        ("body", "production", "scenes", 0, "events", 1, "id"),
+        ("body", "production", "scenes", 0, "events", 1, "character"),
+    }
+    assert script.read_bytes() == original
+
+    first["id"] = first_id
+    dialogue["character"] = "funia"
+    dialogue["text"] = "Nowa kwestia."
+    assert client.put(url, json=payload).status_code == 403
+    response = client.put(url, headers=WRITE, json=payload)
+    assert response.status_code == 200, response.text
+    assert response.json() == client.get(url).json()
+    assert response.json()["production"] == draft
+    assert yaml.safe_load(script.read_bytes()) == draft
+    plan = compile_script("DEMO", tmp_path).plan
+    assert plan["scenes"][0]["events"][1]["text"] == "Nowa kwestia."
+    assert plan["scenes"][0]["events"][1]["origin"]["path"] == "source.md"
+
+
+def test_script_import_keeps_markdown_source_and_failed_publication_keeps_previous_script(client, tmp_path, monkeypatch):
+    url = demo_script_url(client, tmp_path)
+    script = tmp_path / "production.yaml"
+    original = script.read_bytes()
+    previous_source = (tmp_path / "source.md").read_bytes()
+    opened = client.get(url).json()
+    markdown = "# Scena\n\n**Funia:** Mam 1,5 zł…\n[Pauza 0,125 s]\n"
+    preview = client.post(f"{url}/import", headers=WRITE, json={"format": "markdown", "text": markdown})
+    assert preview.status_code == 200, preview.text
+    draft = preview.json()["production"]
+    assert preview.json()["issues"] == []
+    assert script.read_bytes() == original
+    assert not (tmp_path / "sources").exists()
+    payload = {"revision": opened["revision"], "production": draft, "markdown": markdown}
+    publish = Path.replace
+
+    def fail_publish(path, destination):
+        if destination == script:
+            raise OSError("simulated publication failure")
+        return publish(path, destination)
+
+    with monkeypatch.context() as context:
+        context.setattr(Path, "replace", fail_publish)
+        assert client.put(url, headers=WRITE, json=payload).status_code == 500
+    assert script.read_bytes() == original
+    assert not list(tmp_path.glob("**/.studio-save-*"))
+    assert client.get(url).json()["revision"] == opened["revision"]
+
+    assert client.put(url, headers=WRITE, json=payload).status_code == 200
+    digest = draft["source_sha256"]
+    source_path = f"sources/{digest}.md"
+    assert (tmp_path / source_path).read_text() == markdown
+    assert (tmp_path / "source.md").read_bytes() == previous_source
+    plan = compile_script("DEMO", tmp_path).plan
+    dialogue, pause = plan["scenes"][0]["events"]
+    assert dialogue["origin"]["path"] == source_path
+    assert plan["input_hashes"][source_path] == digest
+    assert pause["duration_ms"] == 125
+
+    latest = client.get(url).json()
+    (tmp_path / source_path).write_text(markdown + "\n")
+    response = client.put(url, headers=WRITE, json={"revision": latest["revision"], "production": draft})
+    assert response.status_code == 409
+    assert client.get(url).json()["issues"][0]["path"] == ["body", "production", "source_sha256"]
+
+
+def test_script_revision_checks_creation_concurrent_saves_and_manifest_changes(client, tmp_path):
+    project_url, project = create_project(client)
+    added = client.post(f"{project_url}/episodes", headers=WRITE, json={
+        "revision": project["revision"], "id": "NEW", "title": "New episode",
+    })
+    assert added.status_code == 201
+    url = f"{project_url}/episodes/NEW/script"
+    opened = client.get(url).json()
+    assert opened["yaml"] is None
+    assert opened["production"]["scenes"] == []
+    assert client.get(f"{project_url}/episodes/MISSING/script").status_code == 404
+
+    def save(duration):
+        draft = {**opened["production"], "scenes": [{
+            "id": "main", "environment": "studio", "events": [{"id": "P1", "type": "pause", "duration_ms": duration}],
+        }]}
+        return client.put(url, headers=WRITE, json={"revision": opened["revision"], "production": draft})
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(save, [500, 1000]))
+    assert sorted(result.status_code for result in results) == [200, 409]
+    latest = next(result.json() for result in results if result.is_success)
+    assert client.get(url).json() == latest
+    script = next(tmp_path.glob("project-*/episodes/NEW/production.yaml"))
+    manifest = script.parents[2] / "project.yaml"
+    original = script.read_bytes()
+    with manifest.open("ab") as file:
+        file.write(b"# Updated project configuration\n")
+    response = client.put(url, headers=WRITE, json={
+        "revision": latest["revision"], "production": latest["production"],
+    })
+    assert response.status_code == 409
+    assert script.read_bytes() == original
+
+
+def test_import_diagnostics_use_input_lines_and_leave_disk_untouched(client, tmp_path):
+    url = demo_script_url(client, tmp_path)
+    script = tmp_path / "production.yaml"
+    original = script.read_bytes()
+    response = client.post(f"{url}/import", headers=WRITE, json={
+        "format": "markdown", "text": "# Opening\n\n**Unknown:** Hello.\n",
+    })
+    assert response.status_code == 422
+    assert response.json()["error"]["fields"][0]["line"] == 3
+
+    response = client.post(f"{url}/import", headers=WRITE, json={
+        "format": "yaml", "text": "schema_version: 1\nschema_version: 2\n",
+    })
+    assert response.status_code == 422
+    assert response.json()["error"]["fields"][0]["line"] == 2
+
+    response = client.post(f"{url}/import", headers=WRITE, json={
+        "format": "yaml", "text": original.decode().replace("episode: DEMO", "episode: ELSEWHERE"),
+    })
+    assert response.status_code == 200, response.text
+    assert response.json()["production"]["episode"] == "DEMO"
+    assert response.json()["issues"] == []
+    assert script.read_bytes() == original
+
+    script.write_text("scenes: [")
+    malformed = client.get(url).json()
+    assert malformed["production"] is None
+    assert malformed["yaml"] == "scenes: ["
+    assert malformed["issues"][0]["line"] == 1

@@ -147,6 +147,9 @@ class MusicDucking(StrictModel):
     release_ms: Milliseconds = 250
 
 
+SHA256 = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
+
+
 class Production(StrictModel):
     schema_version: Version1
     episode: Identifier
@@ -156,6 +159,7 @@ class Production(StrictModel):
     duration_target: DurationTarget | None = None
     tracks: dict[Identifier, MediaTrack] = Field(default_factory=dict)
     music_ducking: MusicDucking | None = None
+    source_sha256: SHA256 | None = None
     scenes: Annotated[list[Scene], Field(min_length=1)]
 
 
@@ -230,9 +234,6 @@ class Asset(StrictModel):
 class Room(StrictModel):
     impulse_response: Identifier
     wet_gain_db: float = 0
-
-
-SHA256 = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
 
 
 class MediaProvenance(StrictModel):

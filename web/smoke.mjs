@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { chromium } from "playwright";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -41,6 +42,7 @@ async function runLauncher(browser, launcher, args, scenario) {
     ...process.env, AUDIOBOOK_WORKSPACE: workspace, BROWSER: launcherBrowser, STUDIO_SMOKE_URL_LOG: browserLog,
   };
   delete env.ELEVENLABS_API_KEY;
+  delete env.OPENAI_API_KEY;
   const context = await browser.newContext({ serviceWorkers: "block", viewport: { width: 1440, height: 980 } });
   const child = spawn(join(root, launcher), args, { cwd: scratch, env, stdio: ["ignore", "pipe", "pipe"] });
   const stopped = once(child, "close");
@@ -90,6 +92,138 @@ async function addCharacter(page, id, name) {
   await page.getByLabel("Character ID", { exact: false }).fill(id);
   await page.getByRole("button", { name: "Create character" }).click();
   await page.getByText(name, { exact: true }).waitFor();
+}
+
+async function saveScript(page) {
+  await page.getByRole("button", { name: "Save script", exact: true }).click();
+  await page.getByText("Script saved.", { exact: true }).waitFor();
+}
+
+function sceneAt(page, position) {
+  return page.getByRole("region", { name: `Scene ${position}`, exact: true });
+}
+
+async function verifyScriptEditor(page, manifest) {
+  await addCharacter(page, "guide", "Guide");
+  const configured = await readFile(manifest, "utf8");
+  assert.match(configured, /emotions:\n  neutral: \{\}\n/);
+  await writeFile(manifest, configured.replace("  neutral: {}\n", "  neutral: {}\n  curious: {}\n") +
+    "rooms:\n  hallway:\n    impulse_response: hallway-ir\nassets:\n  hallway-ir:\n    path: hallway.wav\n");
+
+  await page.getByRole("link", { name: "Edit script for The first chapter" }).click();
+  await page.getByRole("heading", { name: "The first chapter" }).waitFor();
+  await page.getByRole("button", { name: "Add scene" }).click();
+  const first = sceneAt(page, 1);
+  await first.getByRole("button", { name: "Add cue" }).click();
+  const dialogue = first.getByRole("listitem", { name: "Cue 1 · Dialogue" });
+  await page.getByRole("button", { name: "Save script" }).click();
+  await dialogue.getByRole("alert").getByText(/should match pattern/).waitFor();
+  await dialogue.getByLabel("Dialogue text").fill("Czy słyszysz echo?");
+  await dialogue.getByLabel("Speaker").selectOption("guide");
+  await dialogue.getByLabel("Emotion").selectOption("curious");
+  await first.getByLabel("Scene room").selectOption("hallway");
+  await first.getByLabel("Cue type").selectOption("pause");
+  await first.getByRole("button", { name: "Add cue" }).click();
+  await first.getByLabel("Pause (ms)").fill("0");
+  await page.getByRole("button", { name: "Save script" }).click();
+  await first.getByRole("listitem", { name: "Cue 2 · Pause" }).getByText(/greater than 0/).waitFor();
+  await first.getByLabel("Pause (ms)").fill("750");
+  await first.getByRole("button", { name: "Move cue 2 up" }).click();
+
+  await page.getByRole("button", { name: "Add scene" }).click();
+  const second = sceneAt(page, 2);
+  await second.getByRole("button", { name: "Paste text" }).click();
+  await second.getByLabel("Text to paste").fill("   Spróbujmy jeszcze raz.\n\nCo słyszysz?  ");
+  await second.getByRole("button", { name: "Add pasted lines" }).click();
+  await second.getByLabel("Cue type").selectOption("environment");
+  await second.getByRole("button", { name: "Add cue" }).click();
+  await second.getByRole("listitem", { name: "Cue 3 · Room change" }).getByLabel("Room").selectOption("hallway");
+  await second.getByRole("button", { name: "Move scene 2 up" }).click();
+  await saveScript(page);
+
+  const allIds = () => page.locator(".cue-heading code").allTextContents();
+  const ids = await allIds();
+  assert.equal(new Set(ids).size, 5);
+  await page.reload();
+  await sceneAt(page, 2).getByLabel("Pause (ms)").waitFor();
+  assert.deepEqual(await allIds(), ids);
+  assert.equal(await sceneAt(page, 2).getByLabel("Pause (ms)").inputValue(), "750");
+  assert.equal(await sceneAt(page, 2).getByLabel("Scene room").inputValue(), "hallway");
+  assert.equal(await sceneAt(page, 2).getByLabel("Speaker").inputValue(), "guide");
+  assert.equal(await sceneAt(page, 2).getByLabel("Emotion").inputValue(), "curious");
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  await page.setViewportSize({ width: 1440, height: 980 });
+
+  await page.getByRole("link", { name: "Back to project" }).click();
+  await page.getByRole("link", { name: "Edit script for At sunrise" }).click();
+  await page.getByRole("button", { name: "Import Markdown" }).click();
+  await page.getByLabel("Markdown source").fill("# Scena\n\n**Unknown:** Cześć.");
+  await page.getByRole("button", { name: "Import into draft" }).click();
+  await page.getByText(/Line 3.*unknown speaker/).waitFor();
+  const markdown = "# Scena\n\n**Guide:** [cicho] „Mam 1,5 zł…”\n[Pauza 0,125 s]\n";
+  await page.getByLabel("Markdown file").setInputFiles({
+    name: "script.md", mimeType: "text/markdown", buffer: Buffer.from(markdown),
+  });
+  await page.getByRole("button", { name: "Import into draft" }).click();
+  await page.getByText("Markdown loaded into draft.", { exact: true }).waitFor();
+  assert.equal(await page.getByLabel("Dialogue text").inputValue(), "„Mam 1,5 zł…”");
+  assert.equal(await page.getByLabel("Pause (ms)").inputValue(), "125");
+  await saveScript(page);
+
+  const directory = join(dirname(manifest), "episodes", "PROLOGUE");
+  const script = join(directory, "production.yaml");
+  const savedMarkdown = await readFile(script, "utf8");
+  const digest = savedMarkdown.match(/source_sha256: ([a-f0-9]{64})/)?.[1];
+  assert(digest);
+  assert.equal(await readFile(join(directory, "sources", `${digest}.md`), "utf8"), markdown);
+  const validate = promisify(execFile);
+  await validate(join(root, "audiobook"), ["--project", manifest, "validate", "PROLOGUE"]);
+  const plan = JSON.parse(await readFile(join(directory, "output", "plan.json"), "utf8"));
+  assert.deepEqual(plan.scenes[0].events.map(event => event.id), await allIds());
+  assert.equal(plan.scenes[0].events[0].origin.line, 3);
+
+  await page.getByRole("button", { name: "Import YAML" }).click();
+  await page.getByLabel("YAML source").fill("schema_version: 1\nschema_version: 2");
+  await page.getByRole("button", { name: "Import into draft" }).click();
+  await page.getByText(/Line 2.*duplicate key/).waitFor();
+  const yaml = [
+    "schema_version: 1", "episode: ELSEWHERE", "title: Script from YAML", "language: pl", "scenes:",
+    "  - id: studio-scene", "    environment: studio", "    events:",
+    "      - id: D001", "        type: dialogue", "        character: guide", "        emotion: neutral",
+    "        text: Dobre rano!", "        gain_db: -3", "        origin: {line: 1, end_line: 1}",
+    "      - id: P001", "        type: pause", "        duration_ms: 450",
+  ].join("\n");
+  await page.getByLabel("YAML source").fill(yaml);
+  await page.getByRole("button", { name: "Import into draft" }).click();
+  await page.getByText("Choose the matching Markdown source file for this YAML.", { exact: true }).waitFor();
+  await page.getByLabel("Companion Markdown file").setInputFiles({
+    name: "source.md", mimeType: "text/markdown", buffer: Buffer.from("**Guide:** Dobre rano!\n"),
+  });
+  await page.getByRole("button", { name: "Import into draft" }).click();
+  await page.getByText("YAML loaded into draft.", { exact: true }).waitFor();
+  assert.equal(await readFile(script, "utf8"), savedMarkdown);
+  await saveScript(page);
+  await page.reload();
+  await page.getByLabel("Dialogue text").waitFor();
+  assert.deepEqual(await allIds(), ["D001", "P001"]);
+  assert.match(await readFile(script, "utf8"), /episode: PROLOGUE/);
+  assert.match(await readFile(script, "utf8"), /gain_db: -3(?:\.0)?/);
+
+  await page.getByLabel("Dialogue text").fill("Unsaved script change");
+  const external = (await readFile(script, "utf8")).replace("Dobre rano!", "Edited elsewhere");
+  await writeFile(script, external);
+  await page.getByRole("button", { name: "Save script" }).click();
+  const conflict = page.getByRole("region", { name: "Script changed on disk" });
+  await conflict.getByText(/Edited elsewhere/).waitFor();
+  assert.equal(await page.getByLabel("Dialogue text").inputValue(), "Unsaved script change");
+  assert.equal(await readFile(script, "utf8"), external);
+  await conflict.getByRole("button", { name: "Load disk version and discard draft" }).click();
+  await page.getByText("Disk version loaded.", { exact: true }).waitFor();
+  assert.equal(await page.getByLabel("Dialogue text").inputValue(), "Edited elsewhere");
+  await page.getByLabel("Dialogue text").fill("Revised after comparison");
+  await saveScript(page);
+  assert.match(await readFile(script, "utf8"), /Revised after comparison/);
 }
 
 let browser;
@@ -167,6 +301,7 @@ try {
     await page.getByRole("button", { name: "Save settings" }).click();
     await page.getByRole("heading", { name: "Offline project verified" }).waitFor();
     assert.match(await readFile(manifest, "utf8"), /title: Offline project verified/);
+    await verifyScriptEditor(page, manifest);
   });
 } finally {
   await browser?.close();

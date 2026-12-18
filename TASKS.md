@@ -120,9 +120,9 @@ See the [backend review](docs/backend-review.md) for the engine entry points, ve
 
 ### 10b Script editor · 2–3 days
 
-- [ ] **10b.1** Support blank scenes, pasted text, Markdown and YAML imports. Edit speakers, dialogue, emotions, pauses, rooms and cue order without editing YAML.
-- [ ] **10b.2** Show errors beside affected lines. Save atomically and preserve IDs after reopening. Test conflicts with external edits.
-- [ ] **10b.3** Try the first browser editing workflow and reassess the remaining UI estimate.
+- [x] **10b.1** Support blank scenes, pasted text, Markdown and YAML imports. Edit speakers, dialogue, emotions, pauses, rooms and cue order without editing YAML.
+- [x] **10b.2** Show errors beside affected lines. Save atomically and preserve IDs after reopening. Test conflicts with external edits.
+- [x] **10b.3** Verified the offline browser editing workflow and compiled the saved script with the CLI. Keep the remaining estimate at **3–5 engineering days** for audio and takes, then build and release. Their main integration work is waveform navigation, background jobs and release approval.
 
 ### 10c Audio and takes · 2–3 days
 

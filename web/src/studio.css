@@ -22,11 +22,11 @@
 body { margin: 0; min-width: 280px; }
 p { margin: 0; }
 a { color: inherit; }
-button, input, select { font: inherit; }
+button, input, select, textarea { font: inherit; }
 button, select { cursor: pointer; }
 button:disabled, select:disabled { cursor: default; }
 fieldset { margin: 0; border: 0; padding: 0; min-width: 0; }
-a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible {
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible, textarea:focus-visible {
   outline: 2px solid #b7543c;
   outline-offset: 3px;
 }
@@ -154,7 +154,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .welcome-panel p { margin: 10px 0 20px; color: var(--muted); }
 
 .field { display: grid; gap: 6px; min-width: 0; color: var(--ink); font-size: .89rem; font-weight: 600; }
-.field input, .field select {
+.field input, .field select, .field textarea {
   width: 100%;
   min-width: 0;
   min-height: 40px;
@@ -167,7 +167,8 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   font-weight: 450;
 }
 .field input::placeholder { color: #776970; }
-.field input:disabled, .field select:disabled { background: #f2ede9; color: #63565b; }
+.field textarea { resize: vertical; }
+.field input:disabled, .field select:disabled, .field textarea:disabled { background: #f2ede9; color: #63565b; }
 .field small { color: var(--muted); font-size: .82rem; font-weight: 400; }
 .form-stack { display: grid; gap: 14px; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -207,7 +208,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .item-text { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .item-text strong { font-size: .96rem; font-weight: 650; }
 .item-text span { color: var(--muted); font-family: ui-monospace, monospace; font-size: .73rem; }
-.item-actions { display: flex; gap: 4px; flex-shrink: 0; align-items: center; }
+.item-actions { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; align-items: center; }
 .empty-collection { margin-top: 14px; color: var(--muted); font-size: .9rem; }
 .inline-form { margin-top: 11px; padding: 12px; border: 1px solid #ebded9; border-radius: 8px; background: #faf4ef; }
 .inline-form p { margin-bottom: 9px; }
@@ -221,6 +222,35 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .comparison dt { grid-column: 1 / -1; font-weight: 650; }
 .comparison dd { margin: 0; overflow-wrap: anywhere; }
 .comparison dd span { display: block; color: var(--muted); font-size: .79rem; }
+
+.script-back { display: inline-block; margin-bottom: 12px; color: #743626; font-size: .88rem; }
+.script-content { display: grid; gap: 16px; }
+.script-metadata { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 1fr); gap: 12px; margin-top: 16px; }
+.script-scene > .field { max-width: 290px; margin-top: 12px; }
+.scene-title, .cue-heading > div:first-child { display: grid; gap: 3px; min-width: 0; }
+.scene-title code, .cue-heading code, .cue-heading small { color: var(--muted); font-size: .77rem; overflow-wrap: anywhere; }
+.cue-list { list-style: none; padding: 0; margin: 16px 0 0; }
+.cue { padding: 13px 0; border-top: 1px solid #ebe2de; }
+.cue-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: 8px; }
+.cue-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 9px; }
+.cue-text { grid-column: 1 / -1; }
+.cue-tools { align-items: end; }
+.cue-tools .button { min-height: 40px; }
+.script-issues { padding-left: 29px; }
+.scene-directions { margin-top: 12px; color: var(--muted); }
+.add-scene { justify-self: start; }
+.script-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+.script-comparison h3 { margin: 0; font-size: .9rem; }
+.script-comparison pre, .scene-directions pre {
+  max-height: 22rem;
+  overflow: auto;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 
 @media (max-width: 1120px) {
   .collections { grid-template-columns: 1fr; }
@@ -246,4 +276,5 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   .workspace { padding-top: 25px; }
   .page-header { margin-bottom: 18px; padding-bottom: 17px; }
   .settings-form { grid-template-columns: minmax(0, 1fr); }
+  .script-comparison, .script-metadata, .cue-fields { grid-template-columns: minmax(0, 1fr); }
 }

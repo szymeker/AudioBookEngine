@@ -16,7 +16,7 @@ from audiobook_engine.project import Project, find_project_manifest
 from audiobook_engine.script import (
     ClipEvent, Dialogue, EnvironmentChange, MediaEvent, Performance, Production, ProjectSettings,
 )
-from audiobook_engine.script_input import InputFile, ScriptError, YamlInput
+from audiobook_engine.script_input import InputFile, ScriptError, YamlInput, markdown_source_name
 
 _PLAN_VERSION = 1
 _BUILTIN_TRACKS = {kind: kind for kind in ("effects", "signatures", "ambience", "music")}
@@ -66,66 +66,64 @@ def _resolve_path(project: Project, path: str, location: str) -> Path:
         raise ScriptError(f"{location}: could not resolve {path!r}: {exc}") from exc
 
 
-def _check_references(
-    workspace: _Workspace,
-    document: YamlInput,
-    script: Production,
-    source: InputFile | None,
-    *,
-    importing: bool = False,
-) -> None:
-    settings = workspace.settings
+@dataclass(frozen=True)
+class ReferenceIssue:
+    path: tuple[str | int, ...]
+    message: str
+    original_line: int | None = None
+    first_path: tuple[str | int, ...] | None = None
+
+
+def production_reference_issues(
+    settings: ProjectSettings, script: Production, source: InputFile | None,
+) -> list[ReferenceIssue]:
     source_lines = len(source.lines()) if source else 0
-    errors = []
+    issues = []
+
+    def report(path, message, *, original_line=None, first_path=None):
+        issues.append(ReferenceIssue(path, message, original_line, first_path))
+
     tracks = {**_BUILTIN_TRACKS, **script.tracks}
     environments = set(settings.environments) | settings.rooms.keys()
     for track in script.tracks:
         if track in _BUILTIN_TRACKS or track.startswith("dialogue-"):
-            errors.append(f"{document.location('tracks', track)}: reserved track ID {track!r}")
-    scene_ids: dict[str, str] = {}
-    event_ids: dict[str, str] = {}
+            report(("tracks", track), f"reserved track ID {track!r}")
+    scene_ids: dict[str, tuple[str | int, ...]] = {}
+    event_ids: dict[str, tuple[str | int, ...]] = {}
     for si, scene in enumerate(script.scenes):
         scene_path = ("scenes", si)
-        scene_at = document.location(*scene_path, "id")
+        scene_id = (*scene_path, "id")
         if scene.id in scene_ids:
-            errors.append(f"{scene_at}: duplicate scene ID {scene.id!r}, first at {scene_ids[scene.id]}")
-        scene_ids.setdefault(scene.id, scene_at)
+            report(scene_id, f"duplicate scene ID {scene.id!r}", first_path=scene_ids[scene.id])
+        scene_ids.setdefault(scene.id, scene_id)
         if scene.environment not in environments:
-            location = document.location(*scene_path, "environment")
-            if importing and source:
-                location = str(source.path)
-            errors.append(f"{location}: unknown environment {scene.environment!r}")
+            report((*scene_path, "environment"), f"unknown environment {scene.environment!r}")
 
         for di, direction in enumerate(scene.directions):
             if direction.end_line > source_lines:
-                location = document.location(*scene_path, "directions", di)
-                errors.append(f"{location}: direction points outside {workspace.source}")
+                report((*scene_path, "directions", di), "direction points outside the Markdown source")
 
         for ei, event in enumerate(scene.events):
             path = (*scene_path, "events", ei)
-            event_at = document.location(*path, "id")
-            original_at = None
+            event_id = (*path, "id")
+            original_line = None
             if event.origin:
                 if event.origin.end_line > source_lines:
-                    errors.append(
-                        f"{document.location(*path, 'origin')}: origin points outside {workspace.source}"
-                    )
+                    report((*path, "origin"), "origin points outside the Markdown source")
                 else:
-                    original_at = f"{workspace.source}:{event.origin.line}:1"
+                    original_line = event.origin.line
             if event.id in event_ids:
-                errors.append(f"{event_at}: duplicate event ID {event.id!r}, first at {event_ids[event.id]}")
+                report(event_id, f"duplicate event ID {event.id!r}", first_path=event_ids[event.id])
 
             if isinstance(event, ClipEvent):
                 if event.mode == "overlay" and event.pause_after_ms:
-                    location = document.location(*path, "pause_after_ms")
-                    errors.append(f"{location}: pause_after_ms is only supported on sequential clips")
+                    report((*path, "pause_after_ms"), "pause_after_ms is only supported on sequential clips")
                 if event.anchor:
-                    location = document.location(*path, "anchor")
                     if event.mode != "overlay":
-                        errors.append(f"{location}: anchor is only supported on overlay clips")
+                        report((*path, "anchor"), "anchor is only supported on overlay clips")
                     if event.anchor.event not in event_ids or event.anchor.event == event.id:
-                        errors.append(f"{location}: anchor must reference an earlier event, got {event.anchor.event!r}")
-            event_ids.setdefault(event.id, event_at)
+                        report((*path, "anchor"), f"anchor must reference an earlier event, got {event.anchor.event!r}")
+            event_ids.setdefault(event.id, event_id)
 
             references = []
             if isinstance(event, Performance):
@@ -138,25 +136,40 @@ def _check_references(
                 references = [("asset", event.asset, settings.assets)]
                 asset = settings.assets.get(event.asset)
                 if asset and asset.sound_effect and event.type == "music":
-                    errors.append(f"{event_at}: generated effects require an sfx or ambience cue")
+                    report(event_id, "generated effects require an sfx or ambience cue")
                 if event.track:
-                    location = document.location(*path, "track")
                     if event.track not in tracks:
-                        errors.append(f"{location}: unknown track {event.track!r}")
+                        report((*path, "track"), f"unknown track {event.track!r}")
                     elif event.type != "sfx" and tracks[event.track] != event.type:
-                        errors.append(
-                            f"{location}: event {event.id!r} requires track role {event.type!r}, "
-                            f"found {tracks[event.track]!r}"
+                        report(
+                            (*path, "track"), f"event {event.id!r} requires track role {event.type!r}, "
+                            f"found {tracks[event.track]!r}",
                         )
                 if event.loop and event.duration_ms is None:
-                    errors.append(f"{document.location(*path, 'loop')}: loop requires duration_ms")
+                    report((*path, "loop"), "loop requires duration_ms")
             for field, value, registry in references:
                 if value not in registry:
-                    location = document.location(*path, field)
-                    if original_at:
-                        location = original_at if importing else f"{location} (originally {original_at})"
-                    errors.append(f"{location}: event {event.id!r} has unknown {field} {value!r}")
+                    report((*path, field), f"event {event.id!r} has unknown {field} {value!r}",
+                           original_line=original_line)
+    return issues
 
+
+def _check_references(
+    settings: ProjectSettings, document: YamlInput, script: Production, source: InputFile | None,
+    *, importing: bool = False,
+) -> None:
+    errors = []
+    for issue in production_reference_issues(settings, script, source):
+        location = document.location(*issue.path)
+        if source and issue.original_line:
+            original = f"{source.path}:{issue.original_line}:1"
+            location = original if importing else f"{location} (originally {original})"
+        elif source and importing and issue.path[-1] == "environment":
+            location = str(source.path)
+        message = issue.message
+        if issue.first_path:
+            message += f", first at {document.location(*issue.first_path)}"
+        errors.append(f"{location}: {message}")
     if errors:
         raise ScriptError("\n".join(errors))
 
@@ -205,8 +218,13 @@ def compile_script(episode: str, project: str | Path | None = None) -> Compilati
         raise ScriptError(
             f"{document.location('episode')}: expected episode {episode!r}, found {script.episode!r}"
         )
-    source = InputFile.read(workspace.source) if workspace.source.exists() else None
-    _check_references(workspace, document, script, source)
+    if script.source_sha256:
+        source = InputFile.read(workspace.episode_dir / markdown_source_name(script.source_sha256))
+        if source.sha256 != script.source_sha256:
+            raise ScriptError(f"{document.location('source_sha256')}: Markdown source hash does not match")
+    else:
+        source = InputFile.read(workspace.source) if workspace.source.exists() else None
+    _check_references(workspace.settings, document, script, source)
 
     plan = script.model_dump(mode="json", exclude_none=True)
     plan["schema_version"] = _PLAN_VERSION
@@ -335,7 +353,7 @@ def import_episode_markdown(
         sort_keys=False,
     ).encode("utf-8")
     document = YamlInput.parse(InputFile(workspace.script, data))
-    _check_references(workspace, document, script, source, importing=True)
+    _check_references(workspace.settings, document, script, source, importing=True)
     with _stage(workspace.script, data) as staged:
         try:
             os.link(staged, workspace.script)

@@ -44,7 +44,7 @@ def _yaml_bytes(values: dict) -> bytes:
     return data
 
 
-def _read_yaml(path: Path) -> InputFile:
+def read_input(path: Path) -> InputFile:
     # Nonblocking open keeps a damaged or replaced workspace file from hanging a request.
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as source:
@@ -54,6 +54,21 @@ def _read_yaml(path: Path) -> InputFile:
     if len(data) > MAX_YAML_BYTES:
         raise StudioError(422, "manifest_too_large", "A project YAML file exceeds the size limit.")
     return InputFile(path, data)
+
+
+@contextmanager
+def staged_file(path: Path, data: bytes):
+    with NamedTemporaryFile(dir=path.parent, prefix=".studio-save-", delete=False) as file:
+        staged = Path(file.name)
+        try:
+            with suppress(FileNotFoundError):
+                os.fchmod(file.fileno(), path.stat(follow_symlinks=False).st_mode & 0o777)
+            file.write(data)
+            file.flush()
+            os.fsync(file.fileno())
+            yield staged
+        finally:
+            staged.unlink(missing_ok=True)
 
 
 def managed_path(project_dir: Path, relative: str) -> Path:
@@ -118,7 +133,7 @@ class Workspace:
 
     def _load(self, project_id: str, directory: Path) -> _Project:
         try:
-            document = YamlInput.parse(_read_yaml(managed_path(directory, MANIFEST_NAME)))
+            document = YamlInput.parse(read_input(managed_path(directory, MANIFEST_NAME)))
             settings = document.validate(ProjectSettings)
         except (ScriptError, FileNotFoundError) as exc:
             raise StudioError(422, "invalid_project", "The project manifest is missing or invalid.") from exc
@@ -155,7 +170,7 @@ class Workspace:
     def _episode_document(self, episode_dir: Path) -> YamlInput | None:
         script = self._checked_path(episode_dir, "production.yaml")
         try:
-            return YamlInput.parse(_read_yaml(script))
+            return YamlInput.parse(read_input(script))
         except FileNotFoundError:
             return None
 
@@ -205,17 +220,21 @@ class Workspace:
         return self._details(self._load(project_id, directory))
 
     @contextmanager
-    def _editing(self, project_id: str, revision: str):
+    def locked_project(self, project_id: str):
         directory = self.project_dir(project_id)
         fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
-            project = self._load(project_id, directory)
+            yield self._load(project_id, directory)
+        finally:
+            os.close(fd)
+
+    @contextmanager
+    def _editing(self, project_id: str, revision: str):
+        with self.locked_project(project_id) as project:
             if project.document.file.sha256 != revision:
                 raise _conflict()
             yield project
-        finally:
-            os.close(fd)
 
     def _save(self, project: _Project, values: dict) -> ProjectDetails:
         try:
@@ -227,18 +246,10 @@ class Workspace:
         data = _yaml_bytes(values)
         updated = _Project(project.id, YamlInput.parse(InputFile(manifest, data)), settings, project.episode_dirs)
         details = self._details(updated)
-        with NamedTemporaryFile(dir=manifest.parent, prefix=".studio-manifest-", delete=False) as file:
-            staged = Path(file.name)
-            try:
-                os.fchmod(file.fileno(), manifest.stat().st_mode & 0o777)
-                file.write(data)
-                file.flush()
-                os.fsync(file.fileno())
-                if _read_yaml(manifest).data != project.document.file.data:
-                    raise _conflict()
-                staged.replace(manifest)
-            finally:
-                staged.unlink(missing_ok=True)
+        with staged_file(manifest, data) as staged:
+            if read_input(manifest).data != project.document.file.data:
+                raise _conflict()
+            staged.replace(manifest)
         return details
 
     def _check_cast_removals(self, project: _Project, removed: set[str]) -> None:
