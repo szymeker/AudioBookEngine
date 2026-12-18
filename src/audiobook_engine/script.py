@@ -1,0 +1,102 @@
+"""Version 1 authoring models for the production script and its project."""
+
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+
+Version1 = Annotated[int, Field(ge=1, le=1)]
+Identifier = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]*$")]
+NonBlank = Annotated[str, StringConstraints(pattern=r"\S")]
+FilePath = Annotated[str, StringConstraints(pattern=r"^[^\x00\r\n]*[^\s\x00][^\x00\r\n]*\z")]
+Milliseconds = Annotated[int, Field(ge=0)]
+PositiveMilliseconds = Annotated[int, Field(gt=0)]
+LineNumber = Annotated[int, Field(gt=0)]
+
+
+class StrictModel(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
+
+
+class SourceSpan(StrictModel):
+    line: LineNumber
+    end_line: LineNumber
+
+    @model_validator(mode="after")
+    def check_range(self) -> "SourceSpan":
+        if self.end_line < self.line:
+            raise ValueError("end_line must be at or after line")
+        return self
+
+
+class Direction(SourceSpan):
+    text: NonBlank
+
+
+class EventBase(StrictModel):
+    id: Identifier
+    origin: SourceSpan | None = None
+
+
+class ClipEvent(EventBase):
+    delay_ms: Milliseconds = 0
+    pause_after_ms: Milliseconds = 0
+    gain_db: float = 0
+
+
+class Dialogue(ClipEvent):
+    type: Literal["dialogue"]
+    character: Identifier
+    emotion: Identifier
+    text: NonBlank
+
+
+class Effect(ClipEvent):
+    type: Literal["sfx"]
+    asset: Identifier
+    mode: Literal["sequential", "overlay"]
+    duration_ms: PositiveMilliseconds | None = None
+
+
+class Pause(EventBase):
+    type: Literal["pause"]
+    duration_ms: PositiveMilliseconds
+
+
+Event = Annotated[Dialogue | Effect | Pause, Field(discriminator="type")]
+
+
+class Scene(StrictModel):
+    id: Identifier
+    environment: Identifier
+    events: Annotated[list[Event], Field(min_length=1)]
+    directions: list[Direction] = Field(default_factory=list)
+
+
+class Production(StrictModel):
+    schema_version: Version1
+    episode: Identifier
+    title: NonBlank
+    language: Identifier
+    scenes: Annotated[list[Scene], Field(min_length=1)]
+
+
+class Character(StrictModel):
+    name: NonBlank
+    voice: NonBlank | None = None
+
+
+class Emotion(StrictModel):
+    instruction: NonBlank | None = None
+
+
+class Asset(StrictModel):
+    path: FilePath
+
+
+class ProjectSettings(StrictModel):
+    schema_version: Version1
+    episodes: dict[Identifier, FilePath]
+    cast: dict[Identifier, Character] = Field(default_factory=dict)
+    emotions: dict[Identifier, Emotion] = Field(default_factory=dict)
+    assets: dict[Identifier, Asset] = Field(default_factory=dict)
+    environments: list[Identifier] = Field(default_factory=lambda: ["studio"])

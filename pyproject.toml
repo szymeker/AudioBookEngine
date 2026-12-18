@@ -1,0 +1,32 @@
+[project]
+name = "audiobook-engine"
+version = "0.1.0"
+description = "Local audiobook production tools"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "markdown-it-py>=4,<5",
+    "numpy>=1.26,<3",
+    "pydantic>=2.10,<3",
+    "pyyaml>=6.0.2,<7",
+    "scipy>=1.15,<2",
+    "soundfile>=0.13,<1",
+    "typer>=0.16,<1",
+]
+
+[project.scripts]
+audiobook = "audiobook_engine.cli:app"
+
+[build-system]
+requires = ["uv_build>=0.14,<0.15"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3,<10",
+    "pytest-socket>=0.7,<1",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--disable-socket"

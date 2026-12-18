@@ -1,0 +1,35 @@
+schema_version: 1
+episodes:
+  TRAILER: episodes/TRAILER
+cast:
+  funia:
+    name: Funia
+  julka:
+    name: Julka
+  leon:
+    name: Leon
+  fioletka:
+    name: Fioletka
+emotions:
+  neutral: {}
+  curious:
+    instruction: Z zainteresowaniem, naturalnie i bez pośpiechu.
+  surprised:
+    instruction: Spontaniczne zdziwienie, bez krzyku.
+  precise:
+    instruction: Spokojnie, z przekonaniem i naciskiem na dokładny szczegół.
+  warm:
+    instruction: Ciepło, blisko mikrofonu, do jednej osoby.
+  amused:
+    instruction: Z lekkim rozbawieniem i zaskoczeniem.
+assets:
+  biuro_intro:
+    path: assets/sfx/01_Biuro.wav
+  stolek_long:
+    path: assets/sfx/S01E01_Stolek_B_dlugi.wav
+  stolek_short:
+    path: assets/sfx/S01E01_Stolek_A_krotki.wav
+  paper_strawberry:
+    path: assets/sfx/TRAILER_Papier_truskawka.wav
+environments:
+  - studio

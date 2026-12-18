@@ -1,0 +1,104 @@
+schema_version: 1
+episode: TRAILER
+title: Zwiastun „Funiu, a dlaczego?”
+language: pl
+scenes:
+  - id: trailer
+    environment: studio
+    events:
+      - id: FX001
+        type: sfx
+        asset: biuro_intro
+        mode: sequential
+        duration_ms: 2000
+        origin:
+          line: 5
+          end_line: 5
+      - id: FX002
+        type: sfx
+        asset: stolek_long
+        mode: sequential
+        origin:
+          line: 9
+          end_line: 9
+      - id: F001
+        type: dialogue
+        character: funia
+        emotion: curious
+        text: Wczoraj tak brzmiało stukanie w łazience. A dzisiaj?
+        origin:
+          line: 11
+          end_line: 11
+      - id: FX003
+        type: sfx
+        asset: stolek_short
+        mode: sequential
+        origin:
+          line: 15
+          end_line: 15
+      - id: J001
+        type: dialogue
+        character: julka
+        emotion: surprised
+        text: Leon? Ktoś nam w nocy zmniejszył łazienkę!
+        origin:
+          line: 17
+          end_line: 17
+      - id: L001
+        type: dialogue
+        character: leon
+        emotion: precise
+        text: Niemożliwe. Od wanny do drzwi wciąż są cztery kroki i kawałek palca.
+        origin:
+          line: 19
+          end_line: 19
+      - id: P001
+        type: pause
+        duration_ms: 2000
+        origin:
+          line: 21
+          end_line: 21
+      - id: F002
+        type: dialogue
+        character: funia
+        emotion: neutral
+        text: A pod kanapą trzy chomiki budowały most dla truskawki.
+        origin:
+          line: 23
+          end_line: 23
+      - id: FX004
+        type: sfx
+        asset: paper_strawberry
+        mode: sequential
+        origin:
+          line: 27
+          end_line: 27
+      - id: FI001
+        type: dialogue
+        character: fioletka
+        emotion: amused
+        text: Ojej! Chyba robi się z niego hamak!
+        origin:
+          line: 29
+          end_line: 29
+      - id: F003
+        type: dialogue
+        character: funia
+        emotion: warm
+        text: Z kimś bliskim obok możesz zgadywać, sprawdzać pomysły i śmiać się do woli. Zapraszam cię do mojego świata. Funiu, a dlaczego?
+        origin:
+          line: 31
+          end_line: 31
+    directions:
+      - line: 3
+        end_line: 3
+        text: 'Reżyseria: Sygnał 01_Biuro.wav — 2 sekundy'
+      - line: 7
+        end_line: 7
+        text: 'Reżyseria: Trzy stuknięcia w stołek. Wyraźny pogłos łazienki.'
+      - line: 13
+        end_line: 13
+        text: 'Reżyseria: Trzy identyczne stuknięcia, które znacznie szybciej cichną.'
+      - line: 25
+        end_line: 25
+        text: 'Reżyseria: Szelest papieru uginającego się pod ciężarem owocu.'

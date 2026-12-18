@@ -1,0 +1,305 @@
+{
+  "schema_version": 1,
+  "episode": "TRAILER",
+  "title": "Zwiastun „Funiu, a dlaczego?”",
+  "language": "pl",
+  "scenes": [
+    {
+      "id": "trailer",
+      "environment": "studio",
+      "events": [
+        {
+          "id": "FX001",
+          "origin": {
+            "line": 5,
+            "end_line": 5,
+            "path": "episodes/TRAILER/source.md"
+          },
+          "delay_ms": 0,
+          "pause_after_ms": 0,
+          "gain_db": 0.0,
+          "type": "sfx",
+          "asset": "biuro_intro",
+          "mode": "sequential",
+          "duration_ms": 2000,
+          "source": {
+            "path": "episodes/TRAILER/production.yaml",
+            "line": 9,
+            "column": 9
+          },
+          "asset_path": "assets/sfx/01_Biuro.wav"
+        },
+        {
+          "id": "FX002",
+          "origin": {
+            "line": 9,
+            "end_line": 9,
+            "path": "episodes/TRAILER/source.md"
+          },
+          "delay_ms": 0,
+          "pause_after_ms": 0,
+          "gain_db": 0.0,
+          "type": "sfx",
+          "asset": "stolek_long",
+          "mode": "sequential",
+          "source": {
+            "path": "episodes/TRAILER/production.yaml",
+            "line": 17,
+            "column": 9
+          },
+          "asset_path": "assets/sfx/S01E01_Stolek_B_dlugi.wav"
+        },
+        {
+          "id": "F001",
+          "origin": {
+            "line": 11,
+            "end_line": 11,
+            "path": "episodes/TRAILER/source.md"
+          },
+          "delay_ms": 0,
+          "pause_after_ms": 0,
+          "gain_db": 0.0,
+          "type": "dialogue",
+          "character": "funia",
+          "emotion": "curious",
+          "text": "Wczoraj tak brzmiało stukanie w łazience. A dzisiaj?",
+          "source": {
+            "path": "episodes/TRAILER/production.yaml",
+            "line": 24,
+            "column": 9
+          },
+          "resolved_character": {
+            "name": "Funia"
+          },
+          "resolved_emotion": {
+            "instruction": "Z zainteresowaniem, naturalnie i bez pośpiechu."
+          }
+        },
+        {
+          "id": "FX003",
+          "origin": {
+            "line": 15,
+            "end_line": 15,
+            "path": "episodes/TRAILER/source.md"
+          },
+          "delay_ms": 0,
+          "pause_after_ms": 0,
+          "gain_db": 0.0,
+          "type": "sfx",
+          "asset": "stolek_short",
+          "mode": "sequential",
+          "source": {
+            "path": "episodes/TRAILER/production.yaml",
+            "line": 32,
+            "column": 9
+          },
+          "asset_path": "assets/sfx/S01E01_Stolek_A_krotki.wav"
+        },
+        {
+          "id": "J001",
+          "origin": {
+            "line": 17,
+            "end_line": 17,
+            "path": "episodes/TRAILER/source.md"
+          },
+          "delay_ms": 0,
+          "pause_after_ms": 0,
+          "gain_db": 0.0,
+          "type": "dialogue",
+          "character": "julka",
+          "emotion": "surprised",
+          "text": "Leon? Ktoś nam w nocy zmniejszył łazienkę!",
+          "source": {
+            "path": "episodes/TRAILER/production.yaml",
+            "line": 39,
+            "column": 9
+          },
+          "resolved_character": {
+            "name": "Julka"
+          },
+          "resolved_emotion": {
+            "instruction": "Spontaniczne zdziwienie, bez krzyku."
+          }
+        },
+        {
+          "id": "L001",
+          "origin": {
+            "line": 19,
+            "end_line": 19,
+            "path": "episodes/TRAILER/source.md"
+          },
+          "delay_ms": 0,
+          "pause_after_ms": 0,
+          "gain_db": 0.0,
+          "type": "dialogue",
+          "character": "leon",
+          "emotion": "precise",
+          "text": "Niemożliwe. Od wanny do drzwi wciąż są cztery kroki i kawałek palca.",
+          "source": {
+            "path": "episodes/TRAILER/production.yaml",
+            "line": 47,
+            "column": 9
+          },
+          "resolved_character": {
+            "name": "Leon"
+          },
+          "resolved_emotion": {
+            "instruction": "Spokojnie, z przekonaniem i naciskiem na dokładny szczegół."
+          }
+        },
+        {
+          "id": "P001",
+          "origin": {
+            "line": 21,
+            "end_line": 21,
+            "path": "episodes/TRAILER/source.md"
+          },
+          "type": "pause",
+          "duration_ms": 2000,
+          "source": {
+            "path": "episodes/TRAILER/production.yaml",
+            "line": 55,
+            "column": 9
+          }
+        },
+        {
+          "id": "F002",
+          "origin": {
+            "line": 23,
+            "end_line": 23,
+            "path": "episodes/TRAILER/source.md"
+          },
+          "delay_ms": 0,
+          "pause_after_ms": 0,
+          "gain_db": 0.0,
+          "type": "dialogue",
+          "character": "funia",
+          "emotion": "neutral",
+          "text": "A pod kanapą trzy chomiki budowały most dla truskawki.",
+          "source": {
+            "path": "episodes/TRAILER/production.yaml",
+            "line": 61,
+            "column": 9
+          },
+          "resolved_character": {
+            "name": "Funia"
+          },
+          "resolved_emotion": {}
+        },
+        {
+          "id": "FX004",
+          "origin": {
+            "line": 27,
+            "end_line": 27,
+            "path": "episodes/TRAILER/source.md"
+          },
+          "delay_ms": 0,
+          "pause_after_ms": 0,
+          "gain_db": 0.0,
+          "type": "sfx",
+          "asset": "paper_strawberry",
+          "mode": "sequential",
+          "source": {
+            "path": "episodes/TRAILER/production.yaml",
+            "line": 69,
+            "column": 9
+          },
+          "asset_path": "assets/sfx/TRAILER_Papier_truskawka.wav"
+        },
+        {
+          "id": "FI001",
+          "origin": {
+            "line": 29,
+            "end_line": 29,
+            "path": "episodes/TRAILER/source.md"
+          },
+          "delay_ms": 0,
+          "pause_after_ms": 0,
+          "gain_db": 0.0,
+          "type": "dialogue",
+          "character": "fioletka",
+          "emotion": "amused",
+          "text": "Ojej! Chyba robi się z niego hamak!",
+          "source": {
+            "path": "episodes/TRAILER/production.yaml",
+            "line": 76,
+            "column": 9
+          },
+          "resolved_character": {
+            "name": "Fioletka"
+          },
+          "resolved_emotion": {
+            "instruction": "Z lekkim rozbawieniem i zaskoczeniem."
+          }
+        },
+        {
+          "id": "F003",
+          "origin": {
+            "line": 31,
+            "end_line": 31,
+            "path": "episodes/TRAILER/source.md"
+          },
+          "delay_ms": 0,
+          "pause_after_ms": 0,
+          "gain_db": 0.0,
+          "type": "dialogue",
+          "character": "funia",
+          "emotion": "warm",
+          "text": "Z kimś bliskim obok możesz zgadywać, sprawdzać pomysły i śmiać się do woli. Zapraszam cię do mojego świata. Funiu, a dlaczego?",
+          "source": {
+            "path": "episodes/TRAILER/production.yaml",
+            "line": 84,
+            "column": 9
+          },
+          "resolved_character": {
+            "name": "Funia"
+          },
+          "resolved_emotion": {
+            "instruction": "Ciepło, blisko mikrofonu, do jednej osoby."
+          }
+        }
+      ],
+      "directions": [
+        {
+          "line": 3,
+          "end_line": 3,
+          "text": "Reżyseria: Sygnał 01_Biuro.wav — 2 sekundy",
+          "path": "episodes/TRAILER/source.md"
+        },
+        {
+          "line": 7,
+          "end_line": 7,
+          "text": "Reżyseria: Trzy stuknięcia w stołek. Wyraźny pogłos łazienki.",
+          "path": "episodes/TRAILER/source.md"
+        },
+        {
+          "line": 13,
+          "end_line": 13,
+          "text": "Reżyseria: Trzy identyczne stuknięcia, które znacznie szybciej cichną.",
+          "path": "episodes/TRAILER/source.md"
+        },
+        {
+          "line": 25,
+          "end_line": 25,
+          "text": "Reżyseria: Szelest papieru uginającego się pod ciężarem owocu.",
+          "path": "episodes/TRAILER/source.md"
+        }
+      ]
+    }
+  ],
+  "production_schema_version": 1,
+  "input_hashes": {
+    "project.yaml": "7228e5b37c18dfa318aebfab7c70467871a8c985ec332fd8aaf2d348eae2dd94",
+    "episodes/TRAILER/production.yaml": "5329bbf4b849c0599dfccc1795ca09401dd338de75fd67b54cac58df89dd84a9",
+    "episodes/TRAILER/source.md": "c4d17c4d48b6bed65af3efa34844ac0aaa1499391d4f35fdbd3b747ed9ddc759"
+  },
+  "missing_takes": [
+    "F001",
+    "J001",
+    "L001",
+    "F002",
+    "FI001",
+    "F003"
+  ],
+  "reading_copy_sha256": "3559a7cfd5bdb48ec204a912e40ca8dc1bd279728cf5b99f94e52c965b4f8411"
+}

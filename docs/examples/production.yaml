@@ -1,0 +1,39 @@
+# Version 1 demo with synthetic WAVs in media/ and overrides/.
+schema_version: 1
+episode: DEMO
+title: "Próba montażu"
+language: pl
+scenes:
+  - id: opening
+    environment: studio
+    events:
+      - id: SIG01
+        type: sfx
+        asset: biuro_intro
+        mode: sequential
+        duration_ms: 2000
+        origin: {line: 3, end_line: 3}
+      - id: F001
+        type: dialogue
+        character: funia
+        emotion: curious
+        text: "Jak brzmią te kroki?"
+        pause_after_ms: 300
+        origin: {line: 5, end_line: 6}
+      - id: FX01
+        type: sfx
+        asset: footsteps
+        mode: overlay
+        gain_db: -18
+        origin: {line: 8, end_line: 8}
+      - id: L001
+        type: dialogue
+        character: leon
+        emotion: neutral
+        delay_ms: 400
+        text: "Słyszę trzy."
+        origin: {line: 10, end_line: 10}
+      - id: P01
+        type: pause
+        duration_ms: 2000
+        origin: {line: 12, end_line: 12}

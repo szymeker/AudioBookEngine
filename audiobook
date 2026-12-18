@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+
+engine_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+launcher="$engine_dir/.venv/bin/audiobook"
+
+if [ ! -x "$launcher" ]; then
+    printf 'AudiobookEngine is not installed. Run uv sync --locked in %s.\n' "$engine_dir" >&2
+    exit 1
+fi
+
+exec "$launcher" "$@"

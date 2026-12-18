@@ -1,0 +1,17 @@
+schema_version: 1
+episodes:
+  DEMO: .
+cast:
+  funia:
+    name: Funia
+  leon:
+    name: Leon
+emotions:
+  curious:
+    instruction: Z ciekawością.
+  neutral: {}
+assets:
+  biuro_intro:
+    path: media/biuro_intro.wav
+  footsteps:
+    path: media/footsteps.wav

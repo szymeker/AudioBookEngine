@@ -1,0 +1,123 @@
+# AudiobookEngine task tracker
+
+**First milestone complete** — The [demo](docs/examples/production.yaml) renders a 6.5-second mix offline. Continue with **04.1** for the trailer.
+
+Use this checklist for progress and the [implementation plan](IMPLEMENTATION_PLAN.md) for design details. Mark a task `[x]` once verified. For work in progress, add **Active** or **Blocked** beside its ID and note the next action. A step is complete when all its tasks are checked. Record listening decisions in the [pilot log](#pilot-log).
+
+## Work order
+
+| Step | Depends on | Days | Result |
+| --- | --- | ---: | --- |
+| [01 Bootstrap](#01-bootstrap) | — | 0.5 | Working CLI and environment checks |
+| [02 Script compiler](#02-script-compiler) | 01 | 1–2 | Validated script and production plan |
+| [03 Offline preview](#03-offline-preview) | 02 | 1–2 | Reproducible demo WAV |
+| [04 Trailer](#04-trailer) | 03 | 1–2 | First listening copy |
+| [05 Take management](#05-take-management) | 03 | 1–2 | Reusable, approved performances |
+| [06 Optional synthesis](#06-optional-synthesis) | 05 | 1–2 | Budgeted ElevenLabs generation |
+| [07 Prologue](#07-prologue) | 04, 05 | 1–2 | Multitrack mix with aligned stems |
+| [08 Episode acoustics](#08-episode-acoustics) | 07 | 2–3 | S01E01 listening copy |
+| [09 Release](#09-release) | 06, 08 | 1–2 | Verified local release package |
+| [10 Web studio](#10-web-studio) | 09 | 6–10 | Complete browser workflow without ChatGPT |
+
+Estimated effort is **16–28 engineering days**, excluding recording, approvals and artistic revisions. After 03, work on 05 can proceed while trailer recordings are pending. Steps 07–08 can use local voices while provider access is pending.
+
+## 01 Bootstrap
+
+- [x] **01.1** Create the Python package, `pyproject.toml`, `uv.lock` and `./audiobook` launcher. Verify a clean install and `--help`.
+- [x] **01.2** Connect Typer to reusable engine functions. Resolve `--project`, `AUDIOBOOK_PROJECT` and project-relative media paths from another working directory.
+- [x] **01.3** Add `doctor` checks for the workspace, FFmpeg, ffprobe and codecs. Test missing dependencies without an API key.
+- [x] **01.4** Set up pytest with temporary projects and external networking disabled. Document the install and test commands.
+
+## 02 Script compiler
+
+- [x] **02.1** Define strict versioned YAML models for scenes, dialogue, effects and pauses. Keep event IDs stable across edits.
+- [x] **02.2** Map approved Markdown to events. Test Polish punctuation, decimal commas, stage directions and multiline songs. Exclude production notes from speech.
+- [x] **02.3** Resolve cast, emotions and assets. Report duplicate IDs, invalid timing, missing references and unassigned verses at their source locations.
+- [x] **02.4** Run `validate` on the demo. Check the versioned `plan.json`, input hashes and reading copy against the original speaker order and text.
+
+## 03 Offline preview
+
+- [x] **03.1** Generate four distinct test WAVs and encode the [expected frame positions](IMPLEMENTATION_PLAN.md#3-script-and-timing-contracts) in a test before writing the scheduler.
+- [x] **03.2** Load local takes and effects, convert to 48 kHz PCM and report missing files or duration mismatches without silently trimming audio.
+- [x] **03.3** Schedule clips, pauses, delays and overlays in integer frames. Test an overlay that ends after the final pause.
+- [x] **03.4** Render WAV and timeline JSON. Verify 312,000 frames, footsteps under Leon, two seconds of final silence and identical PCM on rerender.
+
+## 04 Trailer
+
+- [ ] **04.1** Inventory the approved script, four voices, Biuro signature, two knock recordings and paper rustle. List missing files by cue.
+- [ ] **04.2** Add local `build`, basic mastering, MP3 preview and a quality report. Verify a missing cue stops export without triggering synthesis.
+- [ ] **04.3** Check the 35–45 second runtime, 96,000-frame opening, thinking pause and four speakers. Listen to the contrast between the knocks and log the decision.
+- [ ] **04.4** Compare actual trailer effort with the estimate and update remaining estimates if needed.
+
+## 05 Take management
+
+- [ ] **05.1** Store immutable audio takes, checksums, selections and approvals in a local take library indexed by SQLite.
+- [ ] **05.2** Implement manual, hybrid and automatic resolution using the [take priority rules](IMPLEMENTATION_PLAN.md#4-voice-generation-and-cost-controls). Detect changed overrides and corrupt cache entries.
+- [ ] **05.3** Fingerprint the effective synthesis request. With a fake provider, verify that mix edits cause zero new requests and one independent line edit causes exactly one.
+- [ ] **05.4** Implement take selection, approval and explicit unlocking. Verify a new candidate preserves the selected take and changed text flags stale approval.
+
+## 06 Optional synthesis
+
+- [ ] **06.1** Implement `estimate` with cache hits, characters, variants, missing recordings, dated rates and expected credits. Separate estimates from reported usage.
+- [ ] **06.2** Enforce run, episode and variant limits. Test that missing rates, missing caps and excessive estimates prevent paid calls.
+- [ ] **06.3** Connect ElevenLabs to `generate` and `retake`. Test character filtering, three variants, required recordings and credential redaction with a fake service.
+- [ ] **06.4** Reserve credits transactionally and save validated audio atomically. Simulate a crash after submission and verify recovery makes no duplicate request.
+- [ ] **06.5** Document the optional live test for one Polish line, covering account terms, model, voice, rates and explicit spending approval. Keep routine tests offline.
+
+## 07 Prologue
+
+- [ ] **07.1** Add named tracks, anchored effects, overlapping dialogue, ambience loops, fades and music ducking.
+- [ ] **07.2** Export aligned pre-master stems. Verify their sum matches the floating-point mix within tolerance.
+- [ ] **07.3** Compare *Zdjęcie dla babci* with the approved script. Check three speakers, matching chair replay hashes and Julka’s final line.
+- [ ] **07.4** Listen for the pause before the third chair. Record the runtime against the 2–3 minute target and log the decision.
+
+## 08 Episode acoustics
+
+- [ ] **08.1** Add room changes and convolution with preserved tails. Compare the same dry knocks and gain across both bathroom profiles.
+- [ ] **08.2** Support recorded cues with transcripts. Verify both sung lines use Tata’s approved performance and preserve the dry source.
+- [ ] **08.3** Add stereo movement and verify the screw rolls toward the sofa.
+- [ ] **08.4** Review S01E01 against the [pilot criteria](IMPLEMENTATION_PLAN.md#6-production-acceptance-tests). Check four voices, 8–10 minutes, long then short opening knocks, the short–long–short experiment and the prediction pause. Log the decision.
+
+## 09 Release
+
+- [ ] **09.1** Implement two-pass mastering. Measure the WAV and decoded MP3 independently against the [release profile](IMPLEMENTATION_PLAN.md#7-release-and-verification).
+- [ ] **09.2** Bind approval to the plan, selected media and mix. Test that mix edits invalidate listening approval while retaining approved takes.
+- [ ] **09.3** Check media provenance and exclude synthetic test fixtures. Review pronunciation, balance and silences on headphones and a small speaker.
+- [ ] **09.4** Package WAV, MP3s, transcript, SRT, timeline, HTML report, stems, supplied cover and manifest. Preserve the previous release on failure.
+- [ ] **09.5** Restore a backup into a clean workspace. Rebuild offline with pinned tools and compare timeline, transcript and decoded master PCM.
+
+## 10 Web studio
+
+### 10a Project library · 1–2 days
+
+- [ ] **10a.1** Serve bundled React and TypeScript assets through local FastAPI. Test the double-click launcher and `./audiobook studio` offline.
+- [ ] **10a.2** Restrict access to the configured workspace, validate uploads, reject untrusted origins and keep credentials on the server.
+- [ ] **10a.3** Create and reopen projects, manage cast and title, and reorder chapters or episodes. Default to manual recordings.
+
+### 10b Script editor · 2–3 days
+
+- [ ] **10b.1** Support blank scenes, pasted text, Markdown and YAML imports. Edit speakers, dialogue, emotions, pauses, rooms and cue order without editing YAML.
+- [ ] **10b.2** Show errors beside affected lines. Save atomically and preserve IDs after reopening. Test conflicts with external edits.
+- [ ] **10b.3** Try the first browser editing workflow and reassess the remaining UI estimate.
+
+### 10c Audio and takes · 2–3 days
+
+- [ ] **10c.1** Import voices, music and effects. Compare performances alone and in context, select a take and lock it.
+- [ ] **10c.2** Link waveform seeking to script lines in both directions. Adjust gain, delays, overlays and fades.
+- [ ] **10c.3** Show estimated cost and remaining budget before explicit Generate or Retake actions. Test rejected overspend and duplicate clicks with a fake provider.
+
+### 10d Build and release · 1–2 days
+
+- [ ] **10d.1** Preview a scene or render the full production. Persist job progress, reconnect after refresh and cancel pending work without losing completed takes.
+- [ ] **10d.2** Link missing media to cues, flag outdated previews, block stale approvals and support QC review, approval and downloads.
+- [ ] **10d.3** Run all four [Playwright scenarios](IMPLEMENTATION_PLAN.md#8-web-studio). Verify CLI audio parity, offline export, conflict handling and spending safeguards without ChatGPT or an OpenAI account.
+
+## Pilot log
+
+Record the build ID and listening outcome when each pilot is reviewed. Add a row for each subsequent review so earlier decisions remain visible.
+
+| Pilot | Build ID | Duration | Decision | Issues or follow-up task |
+| --- | --- | --- | --- | --- |
+| Trailer | — | — | Pending | — |
+| Prologue | — | — | Pending | — |
+| S01E01 | — | — | Pending | — |
