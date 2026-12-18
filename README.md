@@ -37,7 +37,7 @@ The command reads [the project manifest](docs/examples/project.yaml) and [the pr
 
 Use the demo manifest as a template. Each `episodes` entry maps an episode ID to a directory with `production.yaml` and, when available, the approved `source.md`. Declare cast members with a display `name` and optional `voice`, emotion presets with an optional `instruction`, and assets with a project-relative `path`. Register scene environments in the optional `environments` list, which defaults to `[studio]`.
 
-In version 1, every scene has an `id`, `environment` and ordered `events`. Each event has an explicit ID unique within the episode. Keep it when editing or moving the event. Dialogue requires `character`, `emotion` and `text`. An effect requires `asset` and `mode` (`sequential` or `overlay`) and can provide a positive `duration_ms` as a length target. Dialogue and effects support `delay_ms` and `gain_db`. Dialogue and sequential effects support `pause_after_ms`. Pauses require a positive `duration_ms`. YAML timing fields use integer milliseconds.
+In version 1, every scene has an `id`, `environment` and ordered `events`. Each event has an explicit ID unique within the episode. Keep it when editing or moving the event. Dialogue requires `character`, `emotion` and `text`. An effect requires `asset` and `mode` (`sequential` or `overlay`). Pauses require a positive `duration_ms`. YAML timing fields use integer milliseconds. See [Multitrack mixing](#multitrack-mixing) for clip timings and routing.
 
 ### Import approved Markdown
 
@@ -65,7 +65,16 @@ The demo runs for 6.5 seconds. Its four test tones stand in for the intro, Funia
 
 For your own episode, put each dialogue take at `overrides/<event-id>.wav` in the episode directory and register effects under `assets` in the project manifest. The renderer accepts mono and stereo audio and writes a dry, stereo 48 kHz, 24-bit PCM preview to `output/preview.wav`. If a cue declares `duration_ms`, its resampled frame count must match exactly. The renderer reports missing or invalid media by cue and preserves the previous preview on input errors.
 
-`output/timeline.json` lists the start frame, exclusive end frame and cursor position after each event. It also records the total frame count and the WAV's SHA-256 hash. An overlay starts at the current cursor plus its delay, and any tail extending beyond the final event is included in the WAV.
+`output/timeline.json` lists the start frame, exclusive end frame and cursor position after each event. Audio entries include the track and source file's SHA-256 hash, so you can verify that repeated cues use the same recording. The timeline also records the total frame count and the preview WAV's SHA-256 hash.
+
+## Multitrack mixing
+
+- Dialogue goes to `dialogue-<character-id>`. Available media tracks are `effects`, `signatures`, `ambience` and `music`. Use `track: signatures` for an opening signature. Declare additional track IDs under the episode's `tracks`, with one of those four roles as the value. Effects default to `effects`. Cues of type `ambience` or `music` require an `asset` and use the matching track role.
+- Dialogue defaults to `sequential`. Ambience and music default to `overlay`. Sequential clips advance the cursor through the audio and any `pause_after_ms`. An overlay leaves the cursor in place and may extend the overall mix. Add `delay_ms` to any clip to delay its start.
+- An overlay can use `anchor: {event: T001, point: end, offset_ms: -150}` to start 150 ms before the end of an earlier event. `point` defaults to `start`, `offset_ms` defaults to zero, and `delay_ms` is added to the anchor time. Anchors can cross scenes and must resolve at or after frame zero. To overlap dialogue, set its `mode` to `overlay` and anchor it to the earlier line.
+- `duration_ms` on a media cue normally checks the resampled source length. With `loop: true`, it sets the exact playback length, repeating the source from the beginning and cutting the last iteration at the target. For a seamless loop, use a recording with matching endpoints. `fade_in_ms` and `fade_out_ms` are linear and cover the ends of the full clip. Their combined length must fit within that clip.
+- Set `music_ducking: {attenuation_db: 8, attack_ms: 100, release_ms: 250}` on the episode to lower music during scheduled dialogue. Attack leads into the start of the line and release starts at its end. Overlapping lines apply the strongest attenuation at each frame. Ambience and effects keep their authored gain.
+- A `pause` advances the cursor. To create audible silence, keep overlapping media clear of the pause interval.
 
 ## Manage dialogue takes
 
@@ -162,14 +171,15 @@ Routine tests use a fake service with networking disabled.
 
 `build` validates the script and checks all local cues before invoking FFmpeg. It uses only local media. A missing or invalid cue stops the build and identifies the event and source line. Missing dialogue takes also trigger an offline estimate. A failed build preserves the previous listening copy.
 
-Successful builds write four files under the episode's `output/build/` directory.
+Successful builds write these files under the episode's `output/build/` directory.
 
 - `master.wav` is a stereo 48 kHz, 24-bit WAV. The build applies a single gain adjustment to approach −16 LUFS integrated while reserving headroom for MP3 encoding.
 - `preview.mp3` is a 192 kb/s stereo listening copy.
 - `timeline.json` gives the frame positions of the cues and identifies the master WAV by its SHA-256 hash.
-- `qc-report.json` records runtime, dialogue cues by speaker, loudness and true peak for each output, and any warnings. The build rejects format errors, duration mismatches between the mix and exports, and true peaks at or above 0 dBTP. It reports deviations from the −16 LUFS and −1 dBTP listening targets for review.
+- `pre-master.wav` and the `stem-*.wav` files are stereo 48 kHz, 64-bit floating-point RF64 WAVs from before mastering. Each active track gets a full-length stem with gain, fades and ducking applied. Import every stem at frame zero and sum them at unity gain to reconstruct the pre-master mix.
+- `qc-report.json` records runtime, dialogue cues by speaker, the file for each stem, loudness and true peak for the listening copies, and any warnings. The build rejects format errors, duration mismatches between the mix and listening copies, and true peaks at or above 0 dBTP. It reports deviations from the −16 LUFS and −1 dBTP listening targets for review.
 
-Set an optional script-level `duration_target` with `min_ms` and `max_ms` to flag runtime deviations in the report. The trailer uses 35–45 seconds. The [trailer checklist](TASKS.md#04-trailer) lists the expected asset paths and the listening checks. Copy the [trailer project](fixtures/Funiu_TRAILER_AudiobookEngine_v1) to your production workspace before adding recordings.
+Set an optional script-level `duration_target` with `min_ms` and `max_ms` to flag runtime deviations in the report. The prologue target is `{min_ms: 120000, max_ms: 180000}`. The trailer uses 35–45 seconds. The [trailer checklist](TASKS.md#04-trailer) lists the expected asset paths and the listening checks. Copy the [trailer project](fixtures/Funiu_TRAILER_AudiobookEngine_v1) to your production workspace before adding recordings.
 
 ## Run tests
 

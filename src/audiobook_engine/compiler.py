@@ -13,10 +13,11 @@ from pydantic import ValidationError
 
 from audiobook_engine.markdown_import import map_markdown
 from audiobook_engine.project import Project, find_project_manifest
-from audiobook_engine.script import Dialogue, Effect, Production, ProjectSettings
+from audiobook_engine.script import ClipEvent, Dialogue, MediaEvent, Production, ProjectSettings
 from audiobook_engine.script_input import InputFile, ScriptError, YamlInput
 
 _PLAN_VERSION = 1
+_BUILTIN_TRACKS = {kind: kind for kind in ("effects", "signatures", "ambience", "music")}
 
 
 @dataclass(frozen=True)
@@ -67,6 +68,10 @@ def _check_references(
     settings = workspace.settings
     source_lines = len(source.lines()) if source else 0
     errors = []
+    tracks = {**_BUILTIN_TRACKS, **script.tracks}
+    for track in script.tracks:
+        if track in _BUILTIN_TRACKS or track.startswith("dialogue-"):
+            errors.append(f"{document.location('tracks', track)}: reserved track ID {track!r}")
     scene_ids: dict[str, str] = {}
     event_ids: dict[str, str] = {}
     for si, scene in enumerate(script.scenes):
@@ -99,6 +104,17 @@ def _check_references(
                     original_at = f"{workspace.source}:{event.origin.line}:1"
             if event.id in event_ids:
                 errors.append(f"{event_at}: duplicate event ID {event.id!r}, first at {event_ids[event.id]}")
+
+            if isinstance(event, ClipEvent):
+                if event.mode == "overlay" and event.pause_after_ms:
+                    location = document.location(*path, "pause_after_ms")
+                    errors.append(f"{location}: pause_after_ms is only supported on sequential clips")
+                if event.anchor:
+                    location = document.location(*path, "anchor")
+                    if event.mode != "overlay":
+                        errors.append(f"{location}: anchor is only supported on overlay clips")
+                    if event.anchor.event not in event_ids or event.anchor.event == event.id:
+                        errors.append(f"{location}: anchor must reference an earlier event, got {event.anchor.event!r}")
             event_ids.setdefault(event.id, event_at)
 
             references = []
@@ -107,11 +123,19 @@ def _check_references(
                     ("character", event.character, settings.cast),
                     ("emotion", event.emotion, settings.emotions),
                 ]
-            elif isinstance(event, Effect):
+            elif isinstance(event, MediaEvent):
                 references = [("asset", event.asset, settings.assets)]
-                if event.mode == "overlay" and event.pause_after_ms:
-                    location = document.location(*path, "pause_after_ms")
-                    errors.append(f"{location}: pause_after_ms is only supported on sequential clips")
+                if event.track:
+                    location = document.location(*path, "track")
+                    if event.track not in tracks:
+                        errors.append(f"{location}: unknown track {event.track!r}")
+                    elif event.type != "sfx" and tracks[event.track] != event.type:
+                        errors.append(
+                            f"{location}: event {event.id!r} requires track role {event.type!r}, "
+                            f"found {tracks[event.track]!r}"
+                        )
+                if event.loop and event.duration_ms is None:
+                    errors.append(f"{document.location(*path, 'loop')}: loop requires duration_ms")
             for field, value, registry in references:
                 if value not in registry:
                     location = document.location(*path, field)
@@ -184,6 +208,8 @@ def compile_script(episode: str, project: str | Path | None = None) -> Compilati
         plan["budget"] = workspace.settings.budget.model_dump(mode="json")
 
     spoken = []
+    track_kinds = {**_BUILTIN_TRACKS, **script.tracks}
+    active_tracks = {}
     script_path = workspace.relative(document.file.path)
     for si, scene in enumerate(script.scenes):
         for ei, event in enumerate(scene.events):
@@ -197,11 +223,15 @@ def compile_script(episode: str, project: str | Path | None = None) -> Compilati
                 emotion = workspace.settings.emotions[event.emotion]
                 planned["resolved_character"] = character.model_dump(exclude_none=True)
                 planned["resolved_emotion"] = emotion.model_dump(exclude_none=True)
+                planned["track"] = f"dialogue-{event.character}"
+                active_tracks[planned["track"]] = "dialogue"
                 spoken.append(f"{character.name}: {event.text}")
                 override = workspace.episode_dir / "overrides" / f"{event.id}.wav"
                 if override.is_file():
                     planned["override_path"] = workspace.relative(override)
-            elif isinstance(event, Effect):
+            elif isinstance(event, MediaEvent):
+                planned["track"] = event.track or ("effects" if event.type == "sfx" else event.type)
+                active_tracks[planned["track"]] = track_kinds[planned["track"]]
                 asset = workspace.settings.assets[event.asset]
                 location = workspace.manifest.location("assets", event.asset, "path")
                 asset_path = _resolve_path(workspace.project, asset.path, location)
@@ -210,6 +240,7 @@ def compile_script(episode: str, project: str | Path | None = None) -> Compilati
             for direction in plan["scenes"][si]["directions"]:
                 direction["path"] = workspace.relative(source.path)
 
+    plan["tracks"] = active_tracks
     reading_copy = "\n\n".join(spoken) + ("\n" if spoken else "")
     plan["reading_copy_sha256"] = sha256(reading_copy.encode("utf-8")).hexdigest()
     return Compilation(workspace.project.root, workspace.episode_dir / "output", plan, reading_copy)

@@ -85,10 +85,10 @@ The [working script](fixtures/Funiu_TRAILER_AudiobookEngine_v1/episodes/TRAILER/
 
 ## 07 Prologue
 
-- [ ] **07.1** Add named tracks, anchored effects, overlapping dialogue, ambience loops, fades and music ducking.
-- [ ] **07.2** Export aligned pre-master stems. Verify their sum matches the floating-point mix within tolerance.
-- [ ] **07.3** Compare *Zdjęcie dla babci* with the approved script. Check three speakers, matching chair replay hashes and Julka’s final line.
-- [ ] **07.4** Listen for the pause before the third chair. Record the runtime against the 2–3 minute target and log the decision.
+- [x] **07.1** Add named tracks, anchored effects, overlapping dialogue, ambience loops, fades and music ducking.
+- [x] **07.2** Export aligned pre-master stems. The offline test and FFmpeg build test match their sum to the floating-point mix within `1e-12`.
+- [ ] **07.3 Blocked** The synthetic test verifies three dialogue tracks, both chair source hash pairs and Julka’s final line. Obtain the approved *Zdjęcie dla babci* script and production recordings to repeat these checks on the pilot.
+- [ ] **07.4 Blocked** The synthetic mix verifies a silent interval before the third chair and reports its out-of-target runtime. Build the production recordings, review the pause by ear, and log the runtime against the 2–3 minute target.
 
 ## 08 Episode acoustics
 
@@ -138,5 +138,5 @@ Record the build ID and listening outcome when each pilot is reviewed. Add a row
 | Pilot | Build ID | Duration | Decision | Issues or follow-up task |
 | --- | --- | --- | --- | --- |
 | Trailer | — | — | Listening decision pending | Awaiting the recordings in the [trailer cue inventory](#trailer-cue-inventory). |
-| Prologue | — | — | Pending | — |
+| Prologue | — | — | Listening decision pending | Awaiting the approved script and production recordings. |
 | S01E01 | — | — | Pending | — |

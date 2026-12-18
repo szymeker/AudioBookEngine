@@ -15,6 +15,8 @@ PositiveMilliseconds = Annotated[int, Field(gt=0)]
 LineNumber = Annotated[int, Field(gt=0)]
 ProductionMode = Literal["manual", "hybrid", "automatic"]
 VoiceSettings = dict[str, bool | int | float | str]
+ClipMode = Literal["sequential", "overlay"]
+MediaTrack = Literal["effects", "signatures", "ambience", "music"]
 
 
 class StrictModel(BaseModel):
@@ -41,10 +43,20 @@ class EventBase(StrictModel):
     origin: SourceSpan | None = None
 
 
+class Anchor(StrictModel):
+    event: Identifier
+    point: Literal["start", "end"] = "start"
+    offset_ms: int = 0
+
+
 class ClipEvent(EventBase):
     delay_ms: Milliseconds = 0
     pause_after_ms: Milliseconds = 0
     gain_db: float = 0
+    mode: ClipMode = "sequential"
+    anchor: Anchor | None = None
+    fade_in_ms: Milliseconds = 0
+    fade_out_ms: Milliseconds = 0
 
 
 class Dialogue(ClipEvent):
@@ -57,11 +69,26 @@ class Dialogue(ClipEvent):
     context: dict[str, str] = Field(default_factory=dict)
 
 
-class Effect(ClipEvent):
-    type: Literal["sfx"]
+class MediaEvent(ClipEvent):
     asset: Identifier
-    mode: Literal["sequential", "overlay"]
     duration_ms: PositiveMilliseconds | None = None
+    track: Identifier | None = None
+    loop: bool = False
+
+
+class Effect(MediaEvent):
+    type: Literal["sfx"]
+    mode: ClipMode = Field(...)
+
+
+class Ambience(MediaEvent):
+    type: Literal["ambience"]
+    mode: ClipMode = "overlay"
+
+
+class Music(MediaEvent):
+    type: Literal["music"]
+    mode: ClipMode = "overlay"
 
 
 class Pause(EventBase):
@@ -69,7 +96,7 @@ class Pause(EventBase):
     duration_ms: PositiveMilliseconds
 
 
-Event = Annotated[Dialogue | Effect | Pause, Field(discriminator="type")]
+Event = Annotated[Dialogue | Effect | Ambience | Music | Pause, Field(discriminator="type")]
 
 
 class Scene(StrictModel):
@@ -90,6 +117,12 @@ class DurationTarget(StrictModel):
         return self
 
 
+class MusicDucking(StrictModel):
+    attenuation_db: Annotated[float, Field(gt=0)]
+    attack_ms: Milliseconds = 100
+    release_ms: Milliseconds = 250
+
+
 class Production(StrictModel):
     schema_version: Version1
     episode: Identifier
@@ -97,6 +130,8 @@ class Production(StrictModel):
     language: Identifier
     mode: ProductionMode | None = None
     duration_target: DurationTarget | None = None
+    tracks: dict[Identifier, MediaTrack] = Field(default_factory=dict)
+    music_ducking: MusicDucking | None = None
     scenes: Annotated[list[Scene], Field(min_length=1)]
 
 

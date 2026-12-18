@@ -115,7 +115,7 @@ def test_event_ids_survive_reordering_and_text_edits(workspace: Path):
         ("pause_after_ms: 300", "pause_after: 300", "pause_after:", "Extra inputs"),
         ("duration_ms: 2000", "duration_ms: 0", "duration_ms: 0", "greater than 0"),
         ("id: L001", "id: F001", "id: F001", "duplicate event ID"),
-        ("type: pause", "type: music", "type: music", "does not match"),
+        ("type: pause", "type: unknown", "type: unknown", "does not match"),
         ("environment: studio", "environment: cave", "environment:", "unknown environment"),
         ("asset: footsteps", "asset: missing", "asset:", "unknown asset"),
         ("character: leon", "character: missing", "character:", "unknown character"),

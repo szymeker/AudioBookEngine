@@ -14,73 +14,69 @@ from scipy.signal import resample_poly
 
 from audiobook_engine.audio import read_samples
 from audiobook_engine.compiler import Compilation, compile_episode
+from audiobook_engine.mixer import CHANNELS, FRAMES_PER_MS, SAMPLE_RATE, Clip, PreviewError, write_mix
 from audiobook_engine.output import publish_outputs
-
-SAMPLE_RATE = 48_000
-CHANNELS = 2
-FRAMES_PER_MS = SAMPLE_RATE // 1000
-BYTES_PER_FRAME = CHANNELS * 3
-
-
-class PreviewError(Exception):
-    """The preview could not be rendered from the current inputs."""
 
 
 @dataclass(frozen=True)
-class _Clip:
-    start: int
+class _DecodedAudio:
     samples: np.ndarray
-    gain: float
-
-    @property
-    def end(self) -> int:
-        return self.start + len(self.samples)
+    sha256: str
 
 
-def _read_audio(path: Path, checksum: str | None) -> np.ndarray:
+def _read_audio(path: Path, checksum: str | None) -> _DecodedAudio:
     with path.open("rb") as source:
-        if checksum is not None:
-            if file_digest(source, "sha256").hexdigest() != checksum:
-                raise PreviewError("take checksum mismatch")
-            source.seek(0)
+        digest = file_digest(source, "sha256").hexdigest()
+        if checksum is not None and digest != checksum:
+            raise PreviewError("take checksum mismatch")
+        source.seek(0)
         samples, rate = read_samples(source)
     if rate != SAMPLE_RATE:
         divisor = gcd(rate, SAMPLE_RATE)
         samples = resample_poly(samples, SAMPLE_RATE // divisor, rate // divisor, axis=0)
-    return samples
+        if not np.isfinite(samples).all():
+            raise PreviewError("resampled audio contains non-finite samples")
+    return _DecodedAudio(samples, digest)
 
 
 def _clip_for_event(
-    event: dict, path: Path, start: int, decoded: dict[tuple[Path, str | None], np.ndarray]
-) -> _Clip:
+    event: dict, path: Path, start: int, decoded: dict[tuple[Path, str | None], _DecodedAudio],
+) -> tuple[Clip, str]:
     checksum = event.get("take", {}).get("sha256")
     key = path, checksum
     if key not in decoded:
         if not path.is_file():
             raise PreviewError("media file is missing")
         decoded[key] = _read_audio(path, checksum)
-    samples = decoded[key]
+    audio = decoded[key]
+    source_frames = len(audio.samples)
+    frames = source_frames
     duration_ms = event.get("duration_ms")
     if duration_ms is not None:
-        expected_frames = duration_ms * FRAMES_PER_MS
-        if len(samples) != expected_frames:
+        frames = duration_ms * FRAMES_PER_MS
+        if not event.get("loop") and source_frames != frames:
             raise PreviewError(
-                f"expected {expected_frames} frames ({duration_ms} ms) "
-                f"at {SAMPLE_RATE} Hz, found {len(samples)} frames"
+                f"expected {frames} frames ({duration_ms} ms) "
+                f"at {SAMPLE_RATE} Hz, found {source_frames} frames"
             )
+    fade_in = event["fade_in_ms"] * FRAMES_PER_MS
+    fade_out = event["fade_out_ms"] * FRAMES_PER_MS
+    if fade_in + fade_out > frames:
+        raise PreviewError(f"fade_in_ms and fade_out_ms exceed the {frames}-frame clip duration")
     try:
         gain = 10.0 ** (event["gain_db"] / 20)
     except OverflowError as exc:
         raise PreviewError("gain_db is too large to mix") from exc
-    return _Clip(start, samples, gain)
+    return Clip(start, frames, audio.samples, gain, event["track"], fade_in, fade_out), audio.sha256
 
 
-def schedule_episode(compilation: Compilation) -> tuple[dict, list[_Clip]]:
+def schedule_episode(compilation: Compilation) -> tuple[dict, list[Clip]]:
     """Resolve and decode the local cues before writing any audio outputs."""
     cursor = 0
     events = []
     clips = []
-    decoded: dict[tuple[Path, str | None], np.ndarray] = {}
+    positions: dict[str, dict] = {}
+    decoded: dict[tuple[Path, str | None], _DecodedAudio] = {}
     errors = []
     for scene in compilation.plan["scenes"]:
         for event in scene["events"]:
@@ -98,11 +94,18 @@ def schedule_episode(compilation: Compilation) -> tuple[dict, list[_Clip]]:
                 take = event.get("take")
                 media = take["path"] if take else event.get("asset_path")
                 start = cursor + event["delay_ms"] * FRAMES_PER_MS
+                anchor = event.get("anchor")
+                if anchor and (target := positions.get(anchor["event"])) is not None:
+                    start = target[f"{anchor['point']}_frame"] + (
+                        anchor["offset_ms"] + event["delay_ms"]
+                    ) * FRAMES_PER_MS
                 try:
                     if media is None:
                         raise PreviewError(event["take_issue"])
                     path = (compilation.project_root / media).resolve()
-                    clip = _clip_for_event(event, path, start, decoded)
+                    clip, checksum = _clip_for_event(event, path, start, decoded)
+                    if start < 0:
+                        raise PreviewError(f"anchor starts before frame zero ({start})")
                 except (PreviewError, sf.SoundFileError, OSError, ValueError) as exc:
                     source = event["source"]
                     script = compilation.project_root / source["path"]
@@ -112,15 +115,24 @@ def schedule_episode(compilation: Compilation) -> tuple[dict, list[_Clip]]:
                     continue
                 clips.append(clip)
                 end = clip.end
-                mode = event.get("mode", "sequential")
+                mode = event["mode"]
                 if mode == "sequential":
                     cursor = end + event["pause_after_ms"] * FRAMES_PER_MS
-                entry.update(mode=mode, media_path=media, gain_db=event["gain_db"])
+                entry.update(
+                    mode=mode, media_path=media, media_sha256=checksum, track=clip.track,
+                    gain_db=event["gain_db"], fade_in_frames=clip.fade_in, fade_out_frames=clip.fade_out,
+                )
+                if event.get("loop"):
+                    entry["loop"] = True
+                if anchor:
+                    entry["anchor"] = anchor
                 if take:
+                    entry["character"] = event["character"]
                     entry["take"] = take
 
             entry.update(start_frame=start, end_frame=end, cursor_after_frame=cursor)
             events.append(entry)
+            positions[event["id"]] = entry
 
     if errors:
         raise PreviewError("\n".join(errors))
@@ -131,31 +143,12 @@ def schedule_episode(compilation: Compilation) -> tuple[dict, list[_Clip]]:
         "sample_rate": SAMPLE_RATE,
         "channels": CHANNELS,
         "total_frames": total_frames,
+        "tracks": compilation.plan["tracks"],
         "events": events,
     }
+    if ducking := compilation.plan.get("music_ducking"):
+        timeline["music_ducking"] = ducking
     return timeline, clips
-
-
-def write_mix(path: Path, clips: list[_Clip], total_frames: int) -> None:
-    # WAV stores the RIFF size in a 32-bit field, including the 36-byte header after the size field.
-    if total_frames * BYTES_PER_FRAME + 36 >= 2**32:
-        raise PreviewError("preview exceeds the size limit for a 24-bit WAV")
-    with sf.SoundFile(
-        path, mode="w", samplerate=SAMPLE_RATE, channels=CHANNELS, format="WAV", subtype="PCM_24"
-    ) as wav:
-        for start in range(0, total_frames, SAMPLE_RATE):
-            end = min(start + SAMPLE_RATE, total_frames)
-            mix = np.zeros((end - start, CHANNELS), dtype=np.float64)
-            with np.errstate(over="ignore", invalid="ignore"):
-                for clip in clips:
-                    first = max(start, clip.start)
-                    last = min(end, clip.end)
-                    if first < last:
-                        samples = clip.samples[first - clip.start:last - clip.start]
-                        mix[first - start:last - start] += np.multiply(samples, clip.gain, dtype=np.float64)
-            if not (-1 <= mix.min() and mix.max() <= 1):
-                raise PreviewError(f"mix exceeds the PCM range in frames {start}–{end - 1}. Lower cue gains.")
-            wav.write(mix)
 
 
 def write_timeline(path: Path, timeline: dict, wav_path: Path) -> str:
@@ -186,7 +179,7 @@ def render_episode(
         staged = Path(directory)
         staged_wav = staged / wav_path.name
         try:
-            write_mix(staged_wav, clips, timeline["total_frames"])
+            write_mix(staged_wav, clips, timeline)
         except sf.SoundFileError as exc:
             raise PreviewError(f"Could not write {wav_path}: {exc}") from exc
         write_timeline(staged / timeline_path.name, timeline, staged_wav)

@@ -119,9 +119,7 @@ class YamlInput:
             for error in exc.errors(include_url=False, include_input=False):
                 path = error["loc"]
                 # Pydantic adds the event's union tag to nested field error paths.
-                if path[:1] == ("scenes",) and path[2:3] == ("events",) and path[4:5] in (
-                    ("dialogue",), ("sfx",), ("pause",)
-                ):
+                if len(path) > 4 and path[0] == "scenes" and path[2] == "events":
                     path = path[:4] + path[5:]
                 if error["type"] in ("union_tag_invalid", "union_tag_not_found"):
                     path = (*path, "type")

@@ -13,17 +13,10 @@ from tempfile import TemporaryDirectory
 import soundfile as sf
 
 from audiobook_engine.compiler import compile_episode
+from audiobook_engine.mixer import CHANNELS, FRAMES_PER_MS, SAMPLE_RATE, PreviewError, write_mix
 from audiobook_engine.output import publish_outputs
 from audiobook_engine.paid_synthesis import Estimate, estimate_synthesis
-from audiobook_engine.preview import (
-    CHANNELS,
-    FRAMES_PER_MS,
-    PreviewError,
-    SAMPLE_RATE,
-    schedule_episode,
-    write_mix,
-    write_timeline,
-)
+from audiobook_engine.preview import schedule_episode, write_timeline
 
 TARGET_LUFS = -16.0
 LOUDNESS_TOLERANCE_LU = 0.5
@@ -148,14 +141,17 @@ def build_episode(episode: str, project: str | Path | None = None) -> BuildResul
 
     output = compilation.output_dir / "build"
     output.mkdir(parents=True, exist_ok=True)
-    filenames = ("master.wav", "preview.mp3", "timeline.json", "qc-report.json")
-    destinations = tuple(output / name for name in filenames)
+    filenames = ("master.wav", "preview.mp3", "timeline.json", "qc-report.json", "pre-master.wav")
+    stem_names = {
+        track: f"stem-{number:02d}-{track.lower()[:100]}.wav"
+        for number, track in enumerate(timeline["tracks"], start=1)
+    }
+    destinations = tuple(output / name for name in (*filenames, *stem_names.values()))
     with TemporaryDirectory(dir=output, prefix=".build-") as directory:
         staged = Path(directory)
-        mix = staged / "mix.wav"
-        master, mp3, timeline_path, report_path = (staged / name for name in filenames)
+        master, mp3, timeline_path, report_path, mix = (staged / name for name in filenames)
         try:
-            write_mix(mix, clips, frames)
+            write_mix(mix, clips, timeline, stems={track: staged / name for track, name in stem_names.items()})
             input_levels = _measure(executable, mix)
             loudness = input_levels["integrated_lufs"]
             peak = input_levels["true_peak_dbtp"]
@@ -196,10 +192,11 @@ def build_episode(episode: str, project: str | Path | None = None) -> BuildResul
                 "input": input_levels,
             },
             "audio": {master.name: master_qc, mp3.name: mp3_qc},
+            "pre_master": {"mix": mix.name, "stems": stem_names},
             "warnings": warnings,
         }
         report_path.write_text(
             json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8"
         )
-        publish_outputs(staged, *destinations)
+        publish_outputs(staged, *destinations, managed_glob="stem-[0-9][0-9]*-*.wav")
     return BuildResult(destinations, tuple(warnings))
