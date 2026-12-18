@@ -5,3 +5,6 @@ __pycache__/
 .audiobook/
 /docs/examples/output/
 /fixtures/Funiu_TRAILER_AudiobookEngine_v1/episodes/TRAILER/output/build/
+/fixtures/prologue_synthetic/generated/
+/fixtures/prologue_synthetic/overrides/
+/fixtures/prologue_synthetic/output/

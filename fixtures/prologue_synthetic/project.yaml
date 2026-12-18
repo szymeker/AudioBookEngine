@@ -1,0 +1,27 @@
+schema_version: 1
+episodes:
+  PROLOGUE: .
+cast:
+  tata:
+    name: Tata
+  leon:
+    name: Leon
+  julka:
+    name: Julka
+emotions:
+  neutral: {}
+assets:
+  signature:
+    path: generated/signature.wav
+  recorder:
+    path: generated/recorder.wav
+  chair_low:
+    path: generated/chair_low.wav
+  chair_squeak:
+    path: generated/chair_squeak.wav
+  chair_third:
+    path: generated/chair_third.wav
+  room:
+    path: generated/room.wav
+  music:
+    path: generated/music.wav

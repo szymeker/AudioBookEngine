@@ -1,0 +1,229 @@
+schema_version: 1
+episode: PROLOGUE
+title: Próba rejestratora (materiał syntetyczny)
+language: pl
+duration_target:
+  min_ms: 120000
+  max_ms: 180000
+tracks:
+  room_tone: ambience
+  opening_music: music
+music_ducking:
+  attenuation_db: 8
+  attack_ms: 110
+  release_ms: 260
+scenes:
+  - id: record
+    environment: studio
+    events:
+      - id: SIG001
+        type: sfx
+        asset: signature
+        mode: sequential
+        track: signatures
+        origin: {line: 5, end_line: 5}
+      - id: M001
+        type: music
+        asset: music
+        track: opening_music
+        anchor: {event: SIG001, point: end}
+        duration_ms: 17400
+        loop: true
+        gain_db: -12
+        fade_in_ms: 350
+        fade_out_ms: 1200
+        origin: {line: 7, end_line: 7}
+      - id: REC001
+        type: sfx
+        asset: recorder
+        mode: sequential
+        origin: {line: 9, end_line: 9}
+      - id: A001
+        type: ambience
+        asset: room
+        track: room_tone
+        anchor: {event: REC001, point: end}
+        duration_ms: 20500
+        loop: true
+        gain_db: -7
+        fade_in_ms: 300
+        fade_out_ms: 1800
+        origin: {line: 11, end_line: 11}
+      - id: T001
+        type: dialogue
+        character: tata
+        emotion: neutral
+        text: Czerwona lampka już świeci. Zrobimy próbę, żeby sprawdzić, czy rejestrator zbiera także ciche dźwięki.
+          Stańcie blisko stołu.
+        pause_after_ms: 240
+        origin: {line: 13, end_line: 13}
+      - id: L001
+        type: dialogue
+        character: leon
+        emotion: neutral
+        text: Nawet jeśli nic nie powiem? Mogę na przykład odsunąć moje krzesło i zobaczymy, czy to się nagra.
+        pause_after_ms: 250
+        origin: {line: 15, end_line: 15}
+      - id: J001
+        type: dialogue
+        character: julka
+        emotion: neutral
+        text: A moje krzesło skrzypi, kiedy oprę się na oparciu. Babcia zawsze wtedy mówi, że ono się śmieje.
+        pause_after_ms: 400
+        origin: {line: 17, end_line: 17}
+      - id: T002
+        type: dialogue
+        character: tata
+        emotion: neutral
+        text: Zrobimy po kolei. Leon pierwszy. Przesuń krzesło od stołu, tak jak wtedy, gdy chcesz wstać po śniadaniu.
+        pause_after_ms: 450
+        origin: {line: 19, end_line: 19}
+      - id: FX001
+        type: sfx
+        asset: chair_low
+        mode: sequential
+        pause_after_ms: 400
+        origin: {line: 21, end_line: 21}
+      - id: L002
+        type: dialogue
+        character: leon
+        emotion: neutral
+        text: Moje brzmi, jakby ktoś ciągnął ciężką szufladę. Najpierw cicho, potem trochę głośniej przy brzegu dywanu.
+        pause_after_ms: 280
+        origin: {line: 23, end_line: 23}
+      - id: T003
+        type: dialogue
+        character: tata
+        emotion: neutral
+        text: Dobrze, krzesło zostaje tam, gdzie jest. Teraz Julka. Dotknij oparcia i lekko się oprzyj, tylko przez chwilę.
+        pause_after_ms: 350
+        origin: {line: 25, end_line: 25}
+      - id: FX002
+        type: sfx
+        asset: chair_squeak
+        mode: sequential
+        pause_after_ms: 370
+        origin: {line: 27, end_line: 27}
+      - id: J002
+        type: dialogue
+        character: julka
+        emotion: neutral
+        text: Oj, teraz zabrzmiało wyżej! Gdybym nie widziała krzesła, pomyślałabym, że to mały ptak w kuchni.
+        pause_after_ms: 300
+        origin: {line: 29, end_line: 29}
+      - id: T004
+        type: dialogue
+        character: tata
+        emotion: neutral
+        text: Mamy dwa dźwięki. Zatrzymam nagrywanie i cofnę do początku tej próby. Słuchajcie, który dźwięk pojawi się
+          pierwszy.
+        pause_after_ms: 240
+        origin: {line: 31, end_line: 31}
+      - id: REC002
+        type: sfx
+        asset: recorder
+        mode: sequential
+        pause_after_ms: 550
+        origin: {line: 33, end_line: 33}
+  - id: replay
+    environment: studio
+    events:
+      - id: FX003
+        type: sfx
+        asset: chair_low
+        mode: sequential
+        pause_after_ms: 420
+        origin: {line: 37, end_line: 37}
+      - id: FX004
+        type: sfx
+        asset: chair_squeak
+        mode: sequential
+        pause_after_ms: 620
+        origin: {line: 39, end_line: 39}
+      - id: L003
+        type: dialogue
+        character: leon
+        emotion: neutral
+        text: Najpierw było moje szuranie, a zaraz po nim pisk Julki. Ten pisk na nagraniu jest jeszcze wyraźniejszy.
+        pause_after_ms: 260
+        origin: {line: 41, end_line: 41}
+      - id: J003
+        type: dialogue
+        character: julka
+        emotion: neutral
+        text: Tak, słychać też taki malutki koniec. Jakby krzesło chciało dodać jeszcze jedno słowo, ale rozmyśliło się.
+        pause_after_ms: 300
+        origin: {line: 43, end_line: 43}
+      - id: T005
+        type: dialogue
+        character: tata
+        emotion: neutral
+        text: Zostało jeszcze trzecie krzesło, to przy oknie. Nie znamy jego dźwięku. Jak myślicie, będzie szurać czy
+          piszczeć?
+        pause_after_ms: 300
+        origin: {line: 45, end_line: 45}
+      - id: L004
+        type: dialogue
+        character: leon
+        emotion: neutral
+        text: Patrzę na nogi. Dwie stoją na dywanie, a pozostałe na deskach. Może usłyszymy i jedno, i drugie.
+        pause_after_ms: 280
+        origin: {line: 47, end_line: 47}
+      - id: T006
+        type: dialogue
+        character: tata
+        emotion: neutral
+        text: Włączę rejestrator. Popatrzcie na lampkę, zaraz zapali się znowu. Za chwilę zrobię jeden ruch i posłuchamy.
+        pause_after_ms: 160
+        origin: {line: 49, end_line: 49}
+      - id: J004
+        type: dialogue
+        character: julka
+        emotion: neutral
+        text: Już patrzę!
+        mode: overlay
+        anchor: {event: T006, point: end, offset_ms: -420}
+        gain_db: -3
+        origin: {line: 51, end_line: 51}
+      - id: REC003
+        type: sfx
+        asset: recorder
+        mode: sequential
+        origin: {line: 53, end_line: 53}
+      - id: T007
+        type: dialogue
+        character: tata
+        emotion: neutral
+        text: Teraz chwila ciszy. Potem przesunę trzecie krzesło.
+        origin: {line: 55, end_line: 55}
+      - id: P001
+        type: pause
+        duration_ms: 1400
+        origin: {line: 57, end_line: 57}
+      - id: FX005
+        type: sfx
+        asset: chair_third
+        mode: sequential
+        pause_after_ms: 500
+        origin: {line: 59, end_line: 59}
+      - id: L005
+        type: dialogue
+        character: leon
+        emotion: neutral
+        text: Były dwa stuknięcia, a na końcu krótkie szurnięcie. To inne brzmienie niż oba, które odsłuchaliśmy.
+        pause_after_ms: 380
+        origin: {line: 61, end_line: 61}
+      - id: T008
+        type: dialogue
+        character: tata
+        emotion: neutral
+        text: Zapiszę wszystkie trzy w tej kolejności. Kiedy wrócimy do nagrania, będziemy wiedzieli, który dźwięk należy
+          do którego krzesła.
+        pause_after_ms: 370
+        origin: {line: 63, end_line: 63}
+      - id: J005
+        type: dialogue
+        character: julka
+        emotion: neutral
+        text: A kiedy pokażemy babci zdjęcie, puszczę jej ten fragment. Ciekawe, czy zgadnie, które krzesło się śmieje!
+        origin: {line: 65, end_line: 65}

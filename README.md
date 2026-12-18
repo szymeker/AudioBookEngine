@@ -181,6 +181,18 @@ Successful builds write these files under the episode's `output/build/` director
 
 Set an optional script-level `duration_target` with `min_ms` and `max_ms` to flag runtime deviations in the report. The prologue target is `{min_ms: 120000, max_ms: 180000}`. The trailer uses 35–45 seconds. The [trailer checklist](TASKS.md#04-trailer) lists the expected asset paths and the listening checks. Copy the [trailer project](fixtures/Funiu_TRAILER_AudiobookEngine_v1) to your production workspace before adding recordings.
 
+### Try the synthetic prologue
+
+The [synthetic prologue script](fixtures/prologue_synthetic/source.md) exercises the recorder, both chair replays, the pause before the third chair, dialogue overlap, music ducking and aligned stems. It uses original placeholder dialogue and generated effects. On macOS with the Polish Zosia system voice installed and FFmpeg on `PATH`, run these commands from the engine directory.
+
+```bash
+uv run --locked --no-sync python fixtures/prologue_synthetic/generate_audio.py
+./audiobook --project fixtures/prologue_synthetic build PROLOGUE
+open fixtures/prologue_synthetic/output/build/preview.mp3
+```
+
+The generator uses the local speech service and gives Tata, Leon and Julka different rates and pitches. Generated media and build outputs are local and ignored by Git. Keep this fixture in the test workflow.
+
 ## Run tests
 
 After installation, run the tests from the engine directory with `uv run --locked --no-sync pytest`. Pytest disables Python network sockets by default. Tests use temporary workspaces and synthetic audio. Set up FFmpeg on `PATH` to include the WAV and MP3 build integration test.

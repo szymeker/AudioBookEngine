@@ -88,7 +88,9 @@ The [working script](fixtures/Funiu_TRAILER_AudiobookEngine_v1/episodes/TRAILER/
 - [x] **07.1** Add named tracks, anchored effects, overlapping dialogue, ambience loops, fades and music ducking.
 - [x] **07.2** Export aligned pre-master stems. The offline test and FFmpeg build test match their sum to the floating-point mix within `1e-12`.
 - [ ] **07.3 Blocked** The synthetic test verifies three dialogue tracks, both chair source hash pairs and Julka’s final line. Obtain the approved *Zdjęcie dla babci* script and production recordings to repeat these checks on the pilot.
-- [ ] **07.4 Blocked** The synthetic mix verifies a silent interval before the third chair and reports its out-of-target runtime. Build the production recordings, review the pause by ear, and log the runtime against the 2–3 minute target.
+- [ ] **07.4 Blocked** The short automated fixture verifies a silent interval before the third chair and exercises the runtime warning. Build the production recordings, review the pause by ear, and log the runtime against the 2–3 minute target.
+
+The [runnable synthetic prologue](README.md#try-the-synthetic-prologue) also passed the full build at **2:28.065**. Its 18 lines match the synthetic source, both chair replay hashes match, and Julka speaks last. The pre-master is silent for **1.4 seconds** before the third chair, and its seven stems sum to the same samples. The measurements apply to the synthetic build.
 
 ## 08 Episode acoustics
 
