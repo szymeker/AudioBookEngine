@@ -1,6 +1,6 @@
 # AudiobookEngine
 
-A planned local audiobook production tool with a browser studio and a command-line interface. Create and edit scenes, audition voices, mix effects and music, and export finished audio without ChatGPT. With local recordings, the entire workflow works offline.
+AudiobookEngine is a local Python engine and CLI for compiling scripts, managing takes, mixing audio and exporting releases. The browser Studio provides an offline project library for titles, cast and episode order. See the [Studio guide](docs/studio-api.md) for launch instructions and API contracts.
 
 Track work in the [task checklist](TASKS.md). The demo renders offline using four bundled synthetic WAVs.
 
@@ -26,6 +26,14 @@ export AUDIOBOOK_PROJECT="$HOME/Documents/ChatGPT/Audiobooki/project.yaml"
 ```
 
 `--project` takes precedence over `AUDIOBOOK_PROJECT`. Either accepts a manifest or a workspace directory containing `project.yaml`. From another directory, invoke the launcher by its absolute path. Relative project selections resolve from the calling directory, and relative media paths resolve from the manifest directory.
+
+## Open Audiobook Studio
+
+```bash
+./audiobook studio --workspace "$HOME/Documents/ChatGPT/Audiobooki"
+```
+
+The launcher binds to `127.0.0.1` and opens the default browser with the bundled project library. Double-click `Audiobook Studio.command` on macOS to launch with the default workspace. Once the Python dependencies are installed, Studio runs offline without Node.js or provider credentials. See the [Studio guide](docs/studio-api.md) for workspace selection and frontend development.
 
 ## Compile a script
 

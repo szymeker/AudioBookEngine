@@ -224,6 +224,8 @@ class ReleaseSettings(StrictModel):
 class ProjectSettings(StrictModel):
     schema_version: Version1
     episodes: dict[Identifier, FilePath]
+    title: NonBlank | None = None
+    episode_titles: dict[Identifier, NonBlank] = Field(default_factory=dict)
     mode: ProductionMode = "manual"
     synthesis: SynthesisSettings | None = None
     budget: SynthesisBudget | None = None

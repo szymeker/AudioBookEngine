@@ -3,6 +3,7 @@
 __pycache__/
 .pytest_cache/
 .audiobook/
+/web/node_modules/
 /docs/examples/output/
 /fixtures/Funiu_TRAILER_AudiobookEngine_v1/episodes/TRAILER/output/build/
 /fixtures/prologue_synthetic/generated/

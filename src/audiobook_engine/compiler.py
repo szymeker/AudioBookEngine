@@ -210,6 +210,7 @@ def compile_script(episode: str, project: str | Path | None = None) -> Compilati
         inputs.append(source)
     plan["input_hashes"] = {workspace.relative(file.path): file.sha256 for file in inputs}
     plan["mode"] = script.mode or workspace.settings.mode
+    plan["title"] = workspace.settings.episode_titles.get(episode, script.title)
     if workspace.settings.synthesis:
         plan["synthesis"] = workspace.settings.synthesis.model_dump(mode="json")
     if workspace.settings.budget:

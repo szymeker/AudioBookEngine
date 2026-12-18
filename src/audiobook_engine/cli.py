@@ -1,5 +1,6 @@
 """Command-line interface for AudiobookEngine."""
 
+import os
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Annotated
@@ -11,7 +12,7 @@ from audiobook_engine.doctor import check_environment
 from audiobook_engine.paid_synthesis import (
     Estimate, estimate_synthesis, pending_synthesis, reconcile_synthesis, run_paid_synthesis,
 )
-from audiobook_engine.project import PROJECT_ENV, ProjectError, load_project
+from audiobook_engine.project import PROJECT_ENV, ProjectError, find_project_manifest, load_project
 from audiobook_engine.script_input import ScriptError
 from audiobook_engine.synthesis import FakeProvider
 from audiobook_engine.take_library import TakeError
@@ -73,6 +74,34 @@ def doctor(context: typer.Context) -> None:
         typer.echo(f"[{status}] {check.name}: {check.detail}")
     if any(not check.ok for check in checks):
         raise typer.Exit(1)
+
+
+@app.command()
+def studio(
+    context: typer.Context,
+    workspace: Annotated[Path | None, typer.Option(envvar="AUDIOBOOK_WORKSPACE", help="Studio project library.")] = None,
+    port: Annotated[int, typer.Option(min=0, max=65535, help="Loopback port. Use 0 for an available port.")] = 0,
+    ui_dir: Annotated[Path | None, typer.Option(help="Directory containing a built Studio UI.")] = None,
+    browser: Annotated[bool, typer.Option("--browser/--no-browser", help="Open the default browser.")] = True,
+) -> None:
+    """Start the local browser Studio."""
+    from audiobook_engine.studio.server import run_studio
+
+    try:
+        if workspace is None:
+            if context.obj or os.environ.get(PROJECT_ENV):
+                manifest = find_project_manifest(context.obj)
+                if manifest.name != "project.yaml" or not manifest.is_file():
+                    raise ProjectError("Select an existing project.yaml or set the Studio workspace directly.")
+                workspace = manifest.parent
+            else:
+                workspace = Path.home() / "Documents" / "Audiobook Studio"
+        workspace = workspace.expanduser()
+        workspace.mkdir(parents=True, exist_ok=True)
+        run_studio(workspace, port=port, ui_dir=ui_dir, open_browser=browser)
+    except (OSError, ProjectError, ValueError, RuntimeError) as exc:
+        _show_error(exc)
+        raise typer.Exit(1) from exc
 
 
 @app.command()

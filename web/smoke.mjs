@@ -1,0 +1,174 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+const scratch = await mkdtemp(join(tmpdir(), "audiobook-studio-browser-"));
+const workspace = join(scratch, "library");
+const browserLog = join(scratch, "opened-url");
+const launcherBrowser = join(scratch, "test-browser");
+const devBrowser = process.env.STUDIO_BROWSER;
+
+async function waitForOrigin(process) {
+  return new Promise((resolve, reject) => {
+    let output = "";
+    const timer = setTimeout(() => reject(new Error(`Studio did not start.\n${output}`)), 10_000);
+
+    function inspect(chunk) {
+      output += chunk;
+      const origin = output.match(/Audiobook Studio is available at (http:\/\/127\.0\.0\.1:\d+)/)?.[1];
+      if (origin) {
+        clearTimeout(timer);
+        resolve(origin);
+      }
+    }
+
+    process.stdout.on("data", inspect);
+    process.stderr.on("data", inspect);
+    process.once("error", error => { clearTimeout(timer); reject(error); });
+    process.once("exit", code => { clearTimeout(timer); reject(new Error(`Studio exited (${code}).\n${output}`)); });
+  });
+}
+
+async function runLauncher(browser, launcher, args, scenario) {
+  const env = {
+    ...process.env, AUDIOBOOK_WORKSPACE: workspace, BROWSER: launcherBrowser, STUDIO_SMOKE_URL_LOG: browserLog,
+  };
+  delete env.ELEVENLABS_API_KEY;
+  const context = await browser.newContext({ serviceWorkers: "block", viewport: { width: 1440, height: 980 } });
+  const child = spawn(join(root, launcher), args, { cwd: scratch, env, stdio: ["ignore", "pipe", "pipe"] });
+  const stopped = once(child, "close");
+  try {
+    const origin = await waitForOrigin(child);
+    const external = [];
+    const scriptErrors = [];
+    await context.route("**/*", route => {
+      const url = new URL(route.request().url());
+      if (url.origin === origin) return route.continue();
+      external.push(url.href);
+      return route.abort();
+    });
+    const page = await context.newPage();
+    page.on("pageerror", error => scriptErrors.push(error.message));
+    await page.goto(origin);
+    await scenario(page);
+    if (launcher.endsWith(".command")) {
+      let opened;
+      for (let attempt = 0; attempt < 30 && !opened; attempt += 1) {
+        opened = await readFile(browserLog, "utf8").catch(() => undefined);
+        if (!opened) await delay(50);
+      }
+      assert.equal(opened?.trim(), origin, "The macOS entry point opened its assigned loopback URL");
+    }
+    assert.deepEqual(external, [], "The browser workflow must stay on the launcher's loopback origin");
+    assert.deepEqual(scriptErrors, []);
+    console.log(`${launcher} passed the offline browser workflow`);
+  } finally {
+    await context.close();
+    child.kill("SIGTERM");
+    await stopped;
+  }
+}
+
+async function addEpisode(page, id, title) {
+  await page.getByRole("button", { name: "Add episode" }).click();
+  await page.getByLabel("Episode title", { exact: true }).fill(title);
+  await page.getByLabel("Episode ID", { exact: false }).fill(id);
+  await page.getByRole("button", { name: "Create episode" }).click();
+  await page.getByText(title, { exact: true }).waitFor();
+}
+
+async function addCharacter(page, id, name) {
+  await page.getByRole("button", { name: "Add character" }).click();
+  await page.getByLabel("Character name").fill(name);
+  await page.getByLabel("Character ID", { exact: false }).fill(id);
+  await page.getByRole("button", { name: "Create character" }).click();
+  await page.getByText(name, { exact: true }).waitFor();
+}
+
+let browser;
+try {
+  await mkdir(workspace);
+  await writeFile(launcherBrowser, '#!/bin/sh\nprintf "%s\\n" "$1" > "$STUDIO_SMOKE_URL_LOG"\n');
+  await chmod(launcherBrowser, 0o700);
+  browser = await chromium.launch({
+    executablePath: devBrowser || undefined,
+    args: ["--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"],
+  });
+
+  await runLauncher(browser, "audiobook", ["studio", "--no-browser"], async page => {
+    await page.getByText("No projects in this workspace.").waitFor();
+    await page.getByRole("main").getByRole("link", { name: "New project" }).click();
+    assert.equal(await page.getByLabel("Production mode").inputValue(), "manual");
+    await page.getByLabel("Project title").fill("The Orchard Recordings");
+    await page.getByRole("button", { name: "Create project" }).click();
+    await page.getByRole("heading", { name: "The Orchard Recordings" }).waitFor();
+    assert.equal(await page.getByLabel("Production mode").inputValue(), "manual");
+
+    await addEpisode(page, "CHAPTER01", "The first chapter");
+    await addEpisode(page, "PROLOGUE", "Before sunrise");
+    await page.getByRole("button", { name: "Move Before sunrise up" }).click();
+    await page.getByText("Episode order saved.").waitFor();
+    await page.getByRole("button", { name: "Rename Before sunrise" }).click();
+    await page.getByLabel("Episode title", { exact: true }).fill("At sunrise");
+    await page.getByRole("button", { name: "Save episode title" }).click();
+    await page.getByText("At sunrise", { exact: true }).waitFor();
+
+    await addCharacter(page, "narrator", "Narrator");
+    await addCharacter(page, "guide", "Guide");
+    await page.getByRole("button", { name: "Edit Narrator" }).click();
+    await page.getByLabel("Character name").fill("Alicja Nowak");
+    await page.getByLabel("Voice ID").fill("voice-example");
+    await page.getByRole("button", { name: "Save character" }).click();
+    await page.getByText("Alicja Nowak", { exact: true }).waitFor();
+
+    await page.getByRole("button", { name: "Remove Guide" }).click();
+    await page.getByRole("button", { name: "Remove character" }).click();
+    await page.getByText("Character removed.").waitFor();
+    await page.getByLabel("Project title").fill("Orchard at Dawn");
+    await page.getByLabel("Production mode").selectOption("hybrid");
+    await page.getByRole("button", { name: "Save settings" }).click();
+    await page.getByRole("heading", { name: "Orchard at Dawn" }).waitFor();
+
+    await page.reload();
+    await page.getByRole("heading", { name: "Orchard at Dawn" }).waitFor();
+    const episodeTitles = await page.getByRole("region", { name: "Episodes" }).locator("strong").allTextContents();
+    assert.deepEqual(episodeTitles, ["At sunrise", "The first chapter"]);
+    if (process.env.STUDIO_SCREENSHOT) await page.screenshot({ path: process.env.STUDIO_SCREENSHOT });
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  });
+
+  await runLauncher(browser, "Audiobook Studio.command", [], async page => {
+    await page.getByRole("link", { name: "Orchard at Dawn" }).click();
+    await page.getByRole("heading", { name: "Orchard at Dawn" }).waitFor();
+    assert.equal(await page.getByLabel("Production mode").inputValue(), "hybrid");
+    await page.getByText("Alicja Nowak", { exact: true }).waitFor();
+
+    const [directory] = (await readdir(workspace)).filter(name => name.startsWith("project-"));
+    const manifest = join(workspace, directory, "project.yaml");
+    const original = await readFile(manifest, "utf8");
+    await page.getByLabel("Project title").fill("Unsaved Studio title");
+    await writeFile(manifest, original.replace("title: Orchard at Dawn", "title: Edited outside Studio"));
+    await page.getByRole("button", { name: "Save settings" }).click();
+    await page.getByRole("heading", { name: "Project changed on disk" }).waitFor();
+    await page.getByText("Edited outside Studio", { exact: false }).waitFor();
+    assert.equal(await page.getByLabel("Project title").inputValue(), "Unsaved Studio title");
+    await page.getByRole("button", { name: "Load disk version and discard draft" }).click();
+    await page.getByRole("heading", { name: "Edited outside Studio" }).waitFor();
+    assert.equal(await page.getByLabel("Project title").inputValue(), "Edited outside Studio");
+    await page.getByLabel("Project title").fill("Offline project verified");
+    await page.getByRole("button", { name: "Save settings" }).click();
+    await page.getByRole("heading", { name: "Offline project verified" }).waitFor();
+    assert.match(await readFile(manifest, "utf8"), /title: Offline project verified/);
+  });
+} finally {
+  await browser?.close();
+  await rm(scratch, { recursive: true, force: true });
+}

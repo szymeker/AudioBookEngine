@@ -5,6 +5,7 @@ description = "Local audiobook production tools"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
+    "fastapi>=0.115,<1",
     "markdown-it-py>=4,<5",
     "numpy>=1.26,<3",
     "pydantic>=2.10,<3",
@@ -12,6 +13,7 @@ dependencies = [
     "scipy>=1.15,<2",
     "soundfile>=0.13,<1",
     "typer>=0.16,<1",
+    "uvicorn>=0.34,<1",
 ]
 
 [project.scripts]
@@ -23,10 +25,11 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "httpx2>=2,<3",
     "pytest>=8.3,<10",
     "pytest-socket>=0.7,<1",
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--disable-socket"
+addopts = "--disable-socket --allow-unix-socket"

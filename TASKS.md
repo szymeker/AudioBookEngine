@@ -111,9 +111,9 @@ The [runnable synthetic prologue](README.md#try-the-synthetic-prologue) also pas
 
 ### 10a Project library · 1–2 days
 
-- [ ] **10a.1** Serve bundled React and TypeScript assets through local FastAPI. Test the double-click launcher and `./audiobook studio` offline.
-- [ ] **10a.2** Restrict access to the configured workspace, validate uploads, reject untrusted origins and keep credentials on the server.
-- [ ] **10a.3** Create and reopen projects, manage cast and title, and reorder chapters or episodes. Default to manual recordings.
+- [x] **10a.1** Serve the bundled React and TypeScript project library through FastAPI. Verified the [offline browser workflow](docs/studio-api.md#build-and-verify-the-frontend) through `./audiobook studio` and `Audiobook Studio.command`.
+- [x] **10a.2** Restrict the backend to the configured workspace, validate WAV uploads, reject untrusted origins and keep credentials on the server.
+- [x] **10a.3** Create and reopen projects, manage titles and cast, and add, rename or reorder episodes through the Studio API. Default to manual recordings.
 
 ### 10b Script editor · 2–3 days
 
