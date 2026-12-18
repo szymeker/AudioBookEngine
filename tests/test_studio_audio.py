@@ -183,3 +183,32 @@ def test_editing_after_review_requires_a_new_estimate(studio, workspace, service
     response = client.post(f"{url}/{quote['id']}", headers=WRITE, json={"max_credits": quote["credits"]})
     assert response.status_code == 409 and response.json()["error"]["code"] == "revision_conflict"
     assert not service.requests
+
+
+def test_cancel_synthesis_preserves_the_in_flight_take_and_drops_unsent_work(studio, workspace, service):
+    client, _, episode = studio
+    url = f"{episode}/audio/synthesis"
+    revision = client.get(f"{episode}/script").json()["revision"]
+    quote = client.post(url, headers=WRITE, json={"revision": revision, "line_id": "F001", "variants": 2}).json()
+    run = f"{url}/{quote['id']}"
+    entered, finish = Event(), Event()
+
+    def hold_fake_provider():
+        entered.set()
+        assert finish.wait(5)
+
+    service.on_request = hold_fake_provider
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        first = pool.submit(client.post, run, headers=WRITE, json={"max_credits": 20})
+        try:
+            assert entered.wait(5)
+            assert client.post(f"{run}/cancel", headers=WRITE, json={}).json()["status"] == "cancelling"
+        finally:
+            finish.set()
+        assert first.result().status_code == 202
+
+    status = client.get(run).json()
+    assert status["status"] == "cancelled" and "Generated 1 take" in status["message"]
+    assert len(service.requests) == 1
+    assert records(workspace, "SELECT status, settled_credits FROM synthesis_spend") == [("settled", 10)]
+    assert len(records(workspace, "SELECT id FROM takes WHERE origin = 'synthesis'")) == 1

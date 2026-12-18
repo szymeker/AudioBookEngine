@@ -3,6 +3,7 @@ import { api, ApiError } from "./api";
 import type { Cue, EpisodeScript, FieldIssue, Production } from "./api";
 import { AudioEditor } from "./audio-editor";
 import { ErrorMessage, errorMessage } from "./components";
+import { RenderPanel } from "./render-panel";
 import { IssueList, moved, sceneKeys, SceneEditor } from "./script-fields";
 import { SynthesisEditor } from "./synthesis-editor";
 import type { ReviewTarget } from "./synthesis-editor";
@@ -269,11 +270,13 @@ function ScriptEditor({ initial, project, episode, onDirty }: {
           retake={base.mode !== "manual" && activeAudioCue.type === "dialogue" && !activeAudioCue.required_recording
             ? () => setReview({ cue: activeAudioCue.id }) : undefined}
           onHighlight={setPlayingCue} onJump={jumpToCue} onRanges={setWaveformCues}
-          onClose={() => setAudioCue(undefined)} />
+          onClose={() => setAudioCue(undefined)} onChanged={refreshTakes} />
       )}
       {base.mode !== "manual" && <SynthesisEditor project={project} episode={episode} revision={base.revision}
         cues={draft?.scenes.flatMap(scene => scene.events) ?? []} target={review} dirty={!canAudition}
         onComplete={refreshTakes} onClose={() => setReview(undefined)} />}
+      <RenderPanel project={project} episode={episode} revision={base.revision} scenes={base.production?.scenes ?? []}
+        canRender={canAudition && !busy} dirty={dirty} refresh={takeRefresh} onJump={jumpToCue} />
       <form noValidate onSubmit={event => { event.preventDefault(); void save(); }}>
         <fieldset className="script-content" disabled={busy || !!conflict}>
           <div className="panel script-controls">

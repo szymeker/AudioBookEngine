@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from starlette.background import BackgroundTask
 
 from audiobook_engine.mixer import Clip, PreviewError, write_mix
-from audiobook_engine.preview import schedule_episode
+from audiobook_engine.preview import scene_range, schedule_episode
 from audiobook_engine.sound_effects import resolve_sound_effects
 from audiobook_engine.studio.contracts import AuditionRequest, CueTakes, StudioError, TakeCandidate, TakeChange
 from audiobook_engine.studio.media import WAV_TYPE, media_path
@@ -46,7 +46,7 @@ class EpisodeAudio:
         self.workspace = scripts.workspace
 
     @contextmanager
-    def compilation(self, project_id: str, episode_id: str, revision: str):
+    def compilation(self, project_id: str, episode_id: str, revision: str | None = None):
         with self.workspace.locked_project(project_id) as project:
             compilation = self.scripts.compilation(project, episode_id, revision)
             check_state(compilation.project_root)
@@ -143,24 +143,9 @@ class EpisodeAudio:
 
 
 def _scene_audio(scene_id: str, timeline: dict, clips: list[Clip]) -> StreamingResponse:
-    scene_start = 0
-    events = []
-    for event in timeline["events"]:
-        if event["scene_id"] == scene_id:
-            events.append(event)
-        elif events:
-            break
-        else:
-            scene_start = event.get("cursor_after_frame", scene_start)
+    first, last, events = scene_range(scene_id, timeline, clips)
     available = [event for event in events if "issue" not in event]
     issues = [f"{event['id']}: {event['issue']}" for event in events if "issue" in event]
-    if not available:
-        raise PreviewError("No audio to audition in this scene. " + " ".join(issues))
-
-    first = min(scene_start, min(event["start_frame"] for event in available))
-    last = max(max(event["cursor_after_frame"], event["end_frame"], event.get("tail_end_frame", 0)) for event in available)
-    if last <= first or not any(clip.start < last and clip.rendered_end > first for clip in clips):
-        raise PreviewError("Import or select audio before auditioning this scene.")
     rate = timeline["sample_rate"]
     ranges = [
         {"id": event["id"], "type": event["type"], "start": (event["start_frame"] - first) / rate,

@@ -173,9 +173,9 @@ class EpisodeScripts:
             options=self._options(project), issues=state.issues,
         )
 
-    def compilation(self, project: _Project, episode_id: str, revision: str) -> Compilation:
+    def compilation(self, project: _Project, episode_id: str, revision: str | None) -> Compilation:
         state = self._snapshot(project, episode_id)
-        if state.revision != revision:
+        if revision is not None and state.revision != revision:
             raise _conflict()
         if state.production is None or state.document is None or state.issues:
             raise StudioError(422, "invalid_script", "Save a valid script before working with audio.", *state.issues)

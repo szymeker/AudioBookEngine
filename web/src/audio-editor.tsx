@@ -116,7 +116,7 @@ function takeLabel(take: Take) {
 }
 
 export function AudioEditor({
-  project, episode, revision, cue, seek, refresh, retake, onHighlight, onJump, onRanges, onClose,
+  project, episode, revision, cue, seek, refresh, retake, onHighlight, onJump, onRanges, onClose, onChanged,
 }: {
   project: string;
   episode: string;
@@ -129,6 +129,7 @@ export function AudioEditor({
   onJump: (id: string) => void;
   onRanges: (ids: string[]) => void;
   onClose: () => void;
+  onChanged: () => void;
 }) {
   const performance = cue.type === "dialogue" || cue.type === "recording";
   const [takes, setTakes] = useState<CueTakes>();
@@ -176,7 +177,10 @@ export function AudioEditor({
   }
 
   function change(payload: object) {
-    return run(async () => setTakes(await api.changeTake(project, episode, cue.id, revision, payload)));
+    return run(async () => {
+      setTakes(await api.changeTake(project, episode, cue.id, revision, payload));
+      onChanged();
+    });
   }
 
   function context(take?: number) {
@@ -209,6 +213,7 @@ export function AudioEditor({
                   setTakes(await api.changeTake(project, episode, cue.id, revision, {
                     action: "import", media_id: media.id, label: file.name.slice(0, 200),
                   }));
+                  onChanged();
                 });
                 event.target.value = "";
               }} />

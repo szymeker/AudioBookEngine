@@ -126,11 +126,14 @@ class StudioSynthesis:
                 result = run_paid_synthesis(
                     compilation, max_credits=cap, line_id=job.line_id, variants=job.variants,
                     authorize=lambda estimate: _authorize(job, estimate),
+                    cancelled=lambda library: _job(library, job.episode, job.id).status == "cancelling",
                 )
-                status = "completed"
+                status = "cancelled" if result.cancelled else "completed"
                 count = len(result.takes)
                 noun = "take" if count == 1 else "takes"
                 message = f"Generated {count} {noun} using {result.reported_credits} credits."
+                if result.cancelled:
+                    message = f"Synthesis cancelled. {message}"
             except (TakeError, StudioError) as exc:
                 status, message = "failed", str(exc)
             except Exception:
@@ -144,10 +147,19 @@ class StudioSynthesis:
         check_state(root)
         with TakeLibrary.open(root) as library:
             job = _job(library, episode_id, review_id)
-            if job.status == "running" and (lock := _try_lock(root)) is not None:
+            if job.status in ("running", "cancelling") and (lock := _try_lock(root)) is not None:
                 with lock:
                     library.studio_jobs.update(
                         job.id, "failed", "The Studio stopped during synthesis. Review the spend ledger before retrying.",
                     )
                 job = _job(library, episode_id, review_id)
             return _status(job)
+
+    def cancel(self, project_id: str, episode_id: str, review_id: str) -> SynthesisStatus:
+        root = self.audio.workspace.project_dir(project_id)
+        check_state(root)
+        with TakeLibrary.open(root) as library:
+            job = _job(library, episode_id, review_id)
+            if job.status == "running":
+                library.studio_jobs.update(job.id, "cancelling")
+            return _status(_job(library, episode_id, review_id))

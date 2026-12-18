@@ -198,8 +198,50 @@ class SynthesisQuote(StrictModel):
 
 class SynthesisStatus(StrictModel):
     id: MediaID
-    status: Literal["review", "running", "completed", "failed"]
+    status: Literal["review", "running", "cancelling", "cancelled", "completed", "failed"]
     message: str | None
+
+
+RenderKind = Literal["scene", "episode", "release"]
+RenderState = Literal["queued", "running", "cancelling", "cancelled", "completed", "failed"]
+
+
+class RenderRequest(RevisionRequest):
+    kind: RenderKind
+    scene_id: Identifier | None = None
+
+    @model_validator(mode="after")
+    def check_scene(self) -> "RenderRequest":
+        if (self.kind == "scene") != (self.scene_id is not None):
+            raise ValueError("Provide a scene ID for a scene preview.")
+        return self
+
+
+class RenderIssue(StrictModel):
+    cue_id: Identifier
+    message: str
+
+
+class RenderStatus(StrictModel):
+    id: MediaID
+    kind: RenderKind
+    scene_id: Identifier | None
+    status: RenderState
+    phase: str
+    message: str | None = None
+    issues: list[RenderIssue] = Field(default_factory=list)
+    report: dict = Field(default_factory=dict)
+    files: list[str] = Field(default_factory=list)
+    build_id: SHA256 | None = None
+    outdated: bool = False
+    approved: bool = False
+    exported: bool = False
+
+
+class MixApproval(RevisionRequest):
+    reviewer: Title
+    notes: Annotated[str, StringConstraints(max_length=4000)] | None = None
+    listened: Literal[True]
 
 
 class ErrorDetail(StrictModel):

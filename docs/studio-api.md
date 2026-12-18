@@ -20,7 +20,15 @@ Use the WAV picker on a sound effect, ambience or music cue to register an asset
 
 **Load scene waveform** plays the saved scene mix. Select a cue marker or seek on the waveform to find its script cue. Use **Seek waveform** on a script cue to move playback back to its start. The audition lists any unavailable cues it skipped. Keep the project's `.audiobook/` directory when moving or backing up the project. It contains the take database, take WAVs and imported assets referenced by the script.
 
-In hybrid and automatic projects, use **Review generation** for missing dialogue or **Review retake** for alternatives to a line. Studio shows the planned lines, estimated credits, any configured monetary price and the remaining episode budget. Enter a run cap and use **Generate** or **Retake** to authorize that review. The server checks the current script, dated rate, episode budget and variant limit again before submitting. One review can start at most one run. Refreshing Studio during a run reconnects to its status. Provider credentials stay in the local server's environment.
+In hybrid and automatic projects, use **Review generation** for missing dialogue or **Review retake** for alternatives to a line. Studio shows the planned lines, estimated credits, any configured monetary price and the remaining episode budget. Enter a run cap and use **Generate** or **Retake** to authorize that review. The server checks the current script, dated rate, episode budget and variant limit again before submitting. One review can start at most one run. Refreshing Studio during a run reconnects to its status. **Cancel synthesis** stops pending requests and preserves completed takes and any unresolved spend. Provider credentials stay in the local server's environment.
+
+## Build and release an episode
+
+Save the script, then use **Preview scene** for a WAV and scene timeline or **Render episode** for a full listening mix, timeline and measurements. **Build release candidate** runs the CLI's release checks, including provenance and two-pass mastering. Release provenance comes from the `release.media` entries in `project.yaml`. See [Prepare and export a release](../README.md#prepare-and-export-a-release).
+
+Studio persists render progress and cue diagnostics. Refreshing or reopening the script reconnects to the job. **Cancel render** stops pending stages, including publication. Use the cue links to find missing or invalid audio in the script. Edits to the saved inputs or a change to the selected media mark earlier renders as outdated.
+
+Review the candidate's audio and QC results. Confirm the listening review, enter the reviewer and select **Approve mix**. **Export release** writes the verified package to the episode's `output/<build-id>/` directory. **Release downloads** links each packaged file, including the WAV, MP3s, transcript, subtitles, timeline, QC reports, manifest, stems and supplied cover. The approval binds to the current render inputs and the same build ID used by the CLI.
 
 ## Build and verify the frontend
 
@@ -33,7 +41,7 @@ pnpm --dir web exec playwright install chromium
 pnpm --dir web test
 ```
 
-The smoke test launches `./audiobook studio` and `Audiobook Studio.command` against a temporary workspace. It covers script editing and conflicts, audio imports, take selection and locking, waveform seeking in both directions and CLI rendering. A fake provider checks the over-budget and duplicate-retake paths. The test exercises the bundled UI in Chromium and fails if a page requests anything outside the launcher's loopback origin. Set `STUDIO_BROWSER` to use an installed Chromium or Chrome executable. Installing the Playwright browser is only needed when using the Playwright-managed Chromium.
+The smoke test launches `./audiobook studio` and `Audiobook Studio.command` against a temporary workspace. It checks the 6.5-second demo timeline and decoded pre-master audio against the CLI, reconnects to an in-progress release build, approves and downloads its package, and verifies missing-media links and external-edit conflicts. A fake provider checks overspending, duplicate retakes and credential privacy. The Studio processes and Chromium use loopback-only traffic. Put FFmpeg on `PATH` and set `STUDIO_BROWSER` to use an installed Chromium or Chrome executable. Installing the Playwright browser is only needed when using the Playwright-managed Chromium.
 
 ## Workspace and revisions
 
@@ -84,5 +92,13 @@ All routes below are relative to `/api/v1`.
 | `POST /projects/{project_id}/episodes/{episode_id}/audio/synthesis` | Script `revision`, optional retake `line_id` and `variants` | Single-use review ID, planned lines, estimated credits and remaining budget |
 | `POST /projects/{project_id}/episodes/{episode_id}/audio/synthesis/{review_id}` | Explicit `max_credits` | `202` with job status for this review |
 | `GET /projects/{project_id}/episodes/{episode_id}/audio/synthesis/{review_id}` | | Current job status and outcome |
+| `POST /projects/{project_id}/episodes/{episode_id}/audio/synthesis/{review_id}/cancel` | Empty JSON object | Cancels pending synthesis requests |
+| `GET /projects/{project_id}/episodes/{episode_id}/renders` | | Recent render jobs with progress, cue diagnostics and revision status |
+| `POST /projects/{project_id}/episodes/{episode_id}/renders` | Script `revision`, `kind` and `scene_id` for `scene` jobs | `202` with a persisted scene, episode or release job |
+| `POST /projects/{project_id}/episodes/{episode_id}/renders/{job_id}/cancel` | Empty JSON object | Stops pending work for the render |
+| `POST /projects/{project_id}/episodes/{episode_id}/renders/{job_id}/approve` | `revision`, `reviewer`, `listened: true`, optional `notes` | Records listening approval for a current release candidate |
+| `POST /projects/{project_id}/episodes/{episode_id}/renders/{job_id}/export` | Script `revision` | Packages the current approved release |
+| `GET /projects/{project_id}/episodes/{episode_id}/renders/{job_id}/files/{name}` | Optional `Range` header | Render artifact for review |
+| `GET /projects/{project_id}/episodes/{episode_id}/renders/{job_id}/downloads/{name}` | Optional `Range` header | Individual file from the exported release |
 
 Uploads accept mono or stereo RIFF/WAVE PCM recordings (integer or floating point) up to 64 MiB. The server validates the data and assigns its own filename. Use the takes or asset route to attach a staged upload.

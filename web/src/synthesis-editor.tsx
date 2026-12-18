@@ -53,7 +53,7 @@ export function SynthesisEditor({ project, episode, revision, target, cues, dirt
         if (controller.signal.aborted) return;
         setJob(job);
         if (job.status !== "review") setError(undefined);
-        if (job.status === "running") {
+        if (job.status === "running" || job.status === "cancelling") {
           timer = setTimeout(poll, 750);
         } else {
           forget();
@@ -113,22 +113,38 @@ export function SynthesisEditor({ project, episode, revision, target, cues, dirt
     }
   }
 
+  async function cancel() {
+    if (!jobId || pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    try {
+      setJob(await api.cancelSynthesis(project, episode, jobId));
+    } catch (error) {
+      setError(errorMessage(error));
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  }
+
   if (!target && !job && !running && !error) return null;
   const name = target?.cue ? "Retake" : "Generate";
   return (
     <section className="panel audio-panel" aria-label="Speech synthesis">
       <header className="collection-heading">
         <h2 tabIndex={-1} ref={heading}>{target?.cue ? `Retake · ${target.cue}` : "Speech synthesis"}</h2>
-        <button type="button" className="button quiet" disabled={busy || running} onClick={() => {
+        {running ? <button type="button" className="button quiet" disabled={busy || job?.status === "cancelling"}
+          onClick={cancel}>Cancel synthesis</button> : <button type="button" className="button quiet" disabled={busy} onClick={() => {
           setJob(undefined);
           setReview(undefined);
           setError(undefined);
           onClose();
-        }}>Close synthesis</button>
+        }}>Close synthesis</button>}
       </header>
       <ErrorMessage message={error || (job?.status === "failed" ? job.message ?? undefined : undefined)} />
-      {(running || busy || job?.status === "completed") && <p role="status">
-        {running ? "Synthesis running…" : busy ? "Checking synthesis…" : job?.message}
+      {(running || busy || job?.status === "completed" || job?.status === "cancelled") && <p role="status">
+        {running ? job?.status === "cancelling" ? "Cancelling synthesis…" : "Synthesis running…"
+          : busy ? "Checking synthesis…" : job?.message}
       </p>}
       {target && !running && <fieldset className="audio-tools" disabled={busy || dirty}>
         {dirty && <p>Save the script to review synthesis.</p>}

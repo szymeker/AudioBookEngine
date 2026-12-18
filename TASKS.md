@@ -132,9 +132,9 @@ See the [backend review](docs/backend-review.md) for the engine entry points, ve
 
 ### 10d Build and release · 1–2 days
 
-- [ ] **10d.1** Preview a scene or render the full production. Persist job progress, reconnect after refresh and cancel pending work without losing completed takes.
-- [ ] **10d.2** Link missing media to cues, flag outdated previews, block stale approvals and support QC review, approval and downloads.
-- [ ] **10d.3** Run all four [Playwright scenarios](IMPLEMENTATION_PLAN.md#8-web-studio). Verify CLI audio parity, offline export, conflict handling and spending safeguards without ChatGPT or an OpenAI account.
+- [x] **10d.1** Preview a scene or render the full production. Persist job progress, reconnect after refresh and cancel pending work without losing completed takes.
+- [x] **10d.2** Link missing media to cues, flag outdated previews, block stale approvals and support QC review, approval and downloads.
+- [x] **10d.3** Passed all four [Playwright scenarios](IMPLEMENTATION_PLAN.md#8-web-studio), including CLI audio parity, offline export, conflict handling and spending safeguards without ChatGPT or an OpenAI account.
 
 ## Pilot log
 

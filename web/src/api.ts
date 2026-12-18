@@ -137,8 +137,35 @@ export interface Quote {
 
 export interface SynthesisJob {
   id: string;
-  status: "review" | "running" | "completed" | "failed";
+  status: "review" | "running" | "cancelling" | "cancelled" | "completed" | "failed";
   message: string | null;
+}
+
+export type RenderKind = "scene" | "episode" | "release";
+
+export interface QCReport {
+  duration_seconds?: number;
+  sample_rate?: number;
+  audio?: Record<string, { integrated_lufs: number | null; true_peak_dbtp: number | null }>;
+  warnings?: string[];
+  qc_errors?: string[];
+  silence_review?: { unexplained_intervals: { start_frame: number; end_frame: number }[] };
+}
+
+export interface RenderJob {
+  id: string;
+  kind: RenderKind;
+  scene_id: string | null;
+  status: "queued" | "running" | "cancelling" | "cancelled" | "completed" | "failed";
+  phase: string;
+  message: string | null;
+  issues: { cue_id: string; message: string }[];
+  report: QCReport;
+  files: string[];
+  build_id: string | null;
+  outdated: boolean;
+  approved: boolean;
+  exported: boolean;
 }
 
 export class ApiError extends Error {
@@ -193,6 +220,10 @@ function audioPath(id: string, episode: string) {
   return `${episodePath(id, episode)}/audio`;
 }
 
+function renderPath(id: string, episode: string) {
+  return `${episodePath(id, episode)}/renders`;
+}
+
 export const api = {
   list: (signal?: AbortSignal) => request<Library>("/projects", signal),
   get: (id: string, signal?: AbortSignal) => request<Project>(projectPath(id), signal),
@@ -241,4 +272,18 @@ export const api = {
     request<SynthesisJob>(`${audioPath(id, episode)}/synthesis/${reviewId}`, undefined, "POST", { max_credits }),
   synthesisStatus: (id: string, episode: string, reviewId: string, signal?: AbortSignal) =>
     request<SynthesisJob>(`${audioPath(id, episode)}/synthesis/${reviewId}`, signal),
+  cancelSynthesis: (id: string, episode: string, reviewId: string) =>
+    request<SynthesisJob>(`${audioPath(id, episode)}/synthesis/${reviewId}/cancel`, undefined, "POST", {}),
+  renders: (id: string, episode: string, signal?: AbortSignal) => request<RenderJob[]>(renderPath(id, episode), signal),
+  startRender: (id: string, episode: string, revision: string, kind: RenderKind, scene_id?: string) =>
+    request<RenderJob>(renderPath(id, episode), undefined, "POST", { revision, kind, scene_id }),
+  cancelRender: (id: string, episode: string, job: string) =>
+    request<RenderJob>(`${renderPath(id, episode)}/${job}/cancel`, undefined, "POST", {}),
+  approveMix: (id: string, episode: string, job: string, revision: string, reviewer: string, notes: string) =>
+    request<RenderJob>(`${renderPath(id, episode)}/${job}/approve`, undefined, "POST",
+      { revision, reviewer, notes, listened: true }),
+  exportRelease: (id: string, episode: string, job: string, revision: string) =>
+    request<RenderJob>(`${renderPath(id, episode)}/${job}/export`, undefined, "POST", { revision }),
+  renderFile: (id: string, episode: string, job: string, name: string, download = false) =>
+    `/api/v1${renderPath(id, episode)}/${job}/${download ? "downloads" : "files"}/${encodeURIComponent(name)}`,
 };

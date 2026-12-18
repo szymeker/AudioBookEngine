@@ -66,6 +66,11 @@ class Estimate:
 class PaidGeneration:
     takes: tuple[Take, ...]
     reported_credits: int
+    cancelled: bool = False
+
+
+class _SynthesisCancelled(Exception):
+    pass
 
 
 def estimate_synthesis(
@@ -197,6 +202,7 @@ def run_paid_synthesis(
     compilation: Compilation, *, max_credits: int, character: str | None = None,
     line_id: str | None = None, variants: int = 1, report: Callable[[Estimate], None] | None = None,
     authorize: Callable[[Estimate], None] | None = None,
+    cancelled: Callable[[TakeLibrary], bool] | None = None,
 ) -> PaidGeneration:
     root = compilation.project_root
     with paid_run(root):
@@ -223,12 +229,19 @@ def run_paid_synthesis(
 
         if report:
             report(estimate)
-        results = [submit_reserved(compilation, provider, *reservation) for reservation in reservations]
-        return PaidGeneration(tuple(take for take, _ in results), sum(credits for _, credits in results))
+        results = []
+        stopped = False
+        try:
+            for reservation in reservations:
+                results.append(submit_reserved(compilation, provider, *reservation, cancelled=cancelled))
+        except _SynthesisCancelled:
+            stopped = True
+        return PaidGeneration(tuple(take for take, _ in results), sum(credits for _, credits in results), stopped)
 
 
 def submit_reserved(
     compilation: Compilation, provider: ElevenLabsProvider, request_id: int, submission: AudioSubmission,
+    *, cancelled: Callable[[TakeLibrary], bool] | None = None,
 ) -> tuple[Take, int]:
     root = compilation.project_root
     for name, expected in compilation.plan["input_hashes"].items():
@@ -236,6 +249,8 @@ def submit_reserved(
             if file_digest(source, "sha256").hexdigest() != expected:
                 raise TakeError(f"{name} changed after compilation. Refresh the estimate before spending.")
     with TakeLibrary.open(root) as library:
+        if cancelled and cancelled(library):
+            raise _SynthesisCancelled
         request = library.spend.submit(request_id)
     try:
         try:

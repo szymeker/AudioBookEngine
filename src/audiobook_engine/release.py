@@ -5,6 +5,7 @@ import platform
 import re
 import shutil
 import subprocess
+from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
@@ -98,7 +99,9 @@ def _release_operation(episode: str, project: str | Path | None, operation: str)
         raise
 
 
-def _release_inputs(compilation: Compilation) -> ReleaseInputs:
+def release_inputs(
+    compilation: Compilation, scheduled: tuple[dict, list[Clip]] | None = None,
+) -> ReleaseInputs:
     plan = compilation.plan
     settings = plan.get("release", {})
     if settings.get("synthetic"):
@@ -111,7 +114,7 @@ def _release_inputs(compilation: Compilation) -> ReleaseInputs:
         if event.get("take", {}).get("origin") == "synthesis" and provider == "fake":
             raise BuildError(f"{event['id']}: offline fake-provider takes cannot be released.")
 
-    timeline, clips = schedule_build(compilation)
+    timeline, clips = scheduled if scheduled is not None else schedule_build(compilation)
     records = settings.get("media", {})
     used = {}
     errors = []
@@ -198,7 +201,7 @@ def _toolchain(executable: str) -> dict:
     }
 
 
-def _candidate(directory: Path, build_id: str) -> dict:
+def read_candidate(directory: Path, build_id: str) -> dict:
     if not _HASH.fullmatch(build_id):
         raise BuildError("Use the full release build ID printed by build --release.")
     data = _read_json(
@@ -213,54 +216,67 @@ def _candidate(directory: Path, build_id: str) -> dict:
     return data
 
 
-def _verify_files(directory: Path, files: dict) -> None:
+def verify_release_files(directory: Path, files: dict) -> None:
     for name, digest in files.items():
         path = directory / name
         if not path.is_file() or _file_hash(path) != digest:
             raise BuildError(f"Release artifact {path} is missing or has changed.")
 
 
+def stage_release_candidate(
+    compilation: Compilation, inputs: ReleaseInputs, staged: Path, report: dict, *,
+    progress: Callable[[str], None] = lambda _: None, checkpoint: Callable[[], None] | None = None,
+) -> str:
+    """Write a verified release candidate to a staging directory and return its build ID."""
+    executable = shutil.which("ffmpeg")
+    if executable is None:
+        raise BuildError("ffmpeg was not found on PATH. Install FFmpeg to build a release candidate.")
+    tools = _toolchain(executable)
+    stage_build(
+        executable, compilation, inputs.timeline, inputs.clips, staged, report,
+        release=True, progress=progress, checkpoint=checkpoint,
+    )
+    progress("Reviewing technical QC")
+    review_silence(report, inputs.events, inputs.timeline)
+    if report["qc_errors"]:
+        raise BuildError("\n".join(report["qc_errors"]))
+    _save_report(staged, report)
+    (staged / "transcript.txt").write_text(compilation.reading_copy, encoding="utf-8")
+    write_subtitles(staged / "subtitles.srt", inputs.events, inputs.timeline)
+    if inputs.cover:
+        cover = inputs.revision["cover"]
+        shutil.copyfile(inputs.cover, staged / cover["file"])
+        verify_release_files(staged, {cover["file"]: cover["sha256"]})
+    manifest = {
+        "schema_version": 1,
+        "episode": compilation.plan["episode"],
+        "title": compilation.plan["title"],
+        "revision": inputs.revision,
+        "toolchain": tools,
+        "qc": report,
+        "files": {path.name: _file_hash(path) for path in sorted(staged.iterdir())},
+    }
+    build_id = _data_hash(manifest)
+    (staged / "manifest.json").write_text(_json_text(manifest), encoding="utf-8")
+    return build_id
+
+
 def build_release_candidate(episode: str, project: str | Path | None = None) -> BuildResult:
     """Render a reviewable candidate and give its exact files a stable build ID."""
     with _release_operation(episode, project, "build") as (compilation, report):
-        inputs = _release_inputs(compilation)
-        executable = shutil.which("ffmpeg")
-        if executable is None:
-            raise BuildError("ffmpeg was not found on PATH. Install FFmpeg to build a release candidate.")
-        tools = _toolchain(executable)
+        inputs = release_inputs(compilation)
         review = compilation.output_dir / "review"
         review.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(dir=review, prefix=".build-") as directory:
             staged = Path(directory)
-            stage_build(executable, compilation, inputs.timeline, inputs.clips, staged, report, release=True)
-            review_silence(report, inputs.events, inputs.timeline)
-            if report["qc_errors"]:
-                raise BuildError("\n".join(report["qc_errors"]))
-            _save_report(staged, report)
-            (staged / "transcript.txt").write_text(compilation.reading_copy, encoding="utf-8")
-            write_subtitles(staged / "subtitles.srt", inputs.events, inputs.timeline)
-            if inputs.cover:
-                cover = inputs.revision["cover"]
-                shutil.copyfile(inputs.cover, staged / cover["file"])
-                _verify_files(staged, {cover["file"]: cover["sha256"]})
-            manifest = {
-                "schema_version": 1,
-                "episode": episode,
-                "title": compilation.plan["title"],
-                "revision": inputs.revision,
-                "toolchain": tools,
-                "qc": report,
-                "files": {path.name: _file_hash(path) for path in sorted(staged.iterdir())},
-            }
-            build_id = _data_hash(manifest)
-            (staged / "manifest.json").write_text(_json_text(manifest), encoding="utf-8")
+            build_id = stage_release_candidate(compilation, inputs, staged, report)
             destination = review / build_id
             if not publish_directory(staged, destination):
-                _verify_files(destination, _candidate(destination, build_id)["files"])
+                verify_release_files(destination, read_candidate(destination, build_id)["files"])
         return BuildResult((destination,), (*compilation.plan["take_warnings"], *report["warnings"]))
 
 
-def _approval_path(compilation: Compilation) -> Path:
+def approval_path(compilation: Compilation) -> Path:
     return compilation.project_root / ".audiobook" / "release-approvals" / f'{compilation.plan["episode"]}.json'
 
 
@@ -268,13 +284,18 @@ def approve_mix(
     episode: str, build_id: str, reviewer: str, project: str | Path | None = None, *, notes: str | None = None,
 ) -> Path:
     """Record the listening decision for a technically valid and current candidate."""
+    return approve_compilation(compile_episode(episode, project), build_id, reviewer, notes=notes)
+
+
+def approve_compilation(
+    compilation: Compilation, build_id: str, reviewer: str, *, notes: str | None = None,
+) -> Path:
     if not reviewer.strip():
         raise BuildError("Provide the listening reviewer's name.")
-    compilation = compile_episode(episode, project)
     directory = compilation.output_dir / "review" / build_id
-    candidate = _candidate(directory, build_id)
-    _verify_files(directory, candidate["files"])
-    if _release_inputs(compilation).revision != candidate["revision"]:
+    candidate = read_candidate(directory, build_id)
+    verify_release_files(directory, candidate["files"])
+    if release_inputs(compilation).revision != candidate["revision"]:
         raise BuildError("This release candidate is stale. Build and review the current revision.")
     approval = {
         "schema_version": 1,
@@ -284,7 +305,7 @@ def approve_mix(
         "listened_on": _PLAYBACK_DEVICES,
         "notes": notes,
     }
-    path = _approval_path(compilation)
+    path = approval_path(compilation)
     path.parent.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile(dir=path.parent, prefix=".approval-", delete=False) as file:
         staged = Path(file.name)
@@ -300,37 +321,44 @@ def approve_mix(
 def release_episode(episode: str, project: str | Path | None = None) -> Path:
     """Publish the current approved candidate without making any provider requests."""
     with _release_operation(episode, project, "publish") as (compilation, report):
-        inputs = _release_inputs(compilation)
-        approval = _read_json(_approval_path(compilation), "No listening approval. Run approve --mix after review.")
-        build_id = approval.get("build_id")
-        reviewer = approval.get("reviewer")
-        if (
-            approval.get("schema_version") != 1 or not isinstance(build_id, str)
-            or not isinstance(reviewer, str) or not reviewer.strip()
-            or not isinstance(approval.get("approved_at"), str) or approval.get("listened_on") != _PLAYBACK_DEVICES
-        ):
-            raise BuildError("Invalid listening approval. Approve a current release candidate.")
-        directory = compilation.output_dir / "review" / build_id
-        candidate = _candidate(directory, build_id)
-        report.update(candidate["qc"])
-        if inputs.revision != candidate["revision"]:
-            raise BuildError("Listening approval is stale. Build and review the current revision.")
-        output = compilation.output_dir
-        destination = output / build_id
-        with TemporaryDirectory(dir=output, prefix=".release-") as temporary:
-            staged = Path(temporary)
-            for name in candidate["files"]:
-                shutil.copyfile(directory / name, staged / name)
-            _verify_files(staged, candidate["files"])
-            with TakeLibrary.open(compilation.project_root) as library:
-                usage = asdict(library.spend.totals(episode))
-            manifest = {**candidate, "build_id": build_id, "listening_approval": approval, "usage": usage}
-            (staged / "manifest.json").write_text(_json_text(manifest), encoding="utf-8")
-            if not publish_directory(staged, destination):
-                existing = _read_json(destination / "manifest.json", "The release destination is occupied.")
-                if existing.get("build_id") != build_id or any(
-                    existing.get(key) != value for key, value in candidate.items()
-                ):
-                    raise BuildError(f"The release destination {destination} is occupied.")
-                _verify_files(destination, candidate["files"])
-        return destination
+        return publish_release(compilation, report)
+
+
+def publish_release(compilation: Compilation, report: dict, *, expected_build_id: str | None = None) -> Path:
+    """Publish the approved revision of an already compiled production."""
+    inputs = release_inputs(compilation)
+    approval = _read_json(approval_path(compilation), "No listening approval. Run approve --mix after review.")
+    build_id = approval.get("build_id")
+    reviewer = approval.get("reviewer")
+    if (
+        approval.get("schema_version") != 1 or not isinstance(build_id, str)
+        or not isinstance(reviewer, str) or not reviewer.strip()
+        or not isinstance(approval.get("approved_at"), str) or approval.get("listened_on") != _PLAYBACK_DEVICES
+    ):
+        raise BuildError("Invalid listening approval. Approve a current release candidate.")
+    if expected_build_id is not None and build_id != expected_build_id:
+        raise BuildError("Approve this release candidate before exporting it.")
+    directory = compilation.output_dir / "review" / build_id
+    candidate = read_candidate(directory, build_id)
+    report.update(candidate["qc"])
+    if inputs.revision != candidate["revision"]:
+        raise BuildError("Listening approval is stale. Build and review the current revision.")
+    output = compilation.output_dir
+    destination = output / build_id
+    with TemporaryDirectory(dir=output, prefix=".release-") as temporary:
+        staged = Path(temporary)
+        for name in candidate["files"]:
+            shutil.copyfile(directory / name, staged / name)
+        verify_release_files(staged, candidate["files"])
+        with TakeLibrary.open(compilation.project_root) as library:
+            usage = asdict(library.spend.totals(compilation.plan["episode"]))
+        manifest = {**candidate, "build_id": build_id, "listening_approval": approval, "usage": usage}
+        (staged / "manifest.json").write_text(_json_text(manifest), encoding="utf-8")
+        if not publish_directory(staged, destination):
+            existing = _read_json(destination / "manifest.json", "The release destination is occupied.")
+            if existing.get("build_id") != build_id or any(
+                existing.get(key) != value for key, value in candidate.items()
+            ):
+                raise BuildError(f"The release destination {destination} is occupied.")
+            verify_release_files(destination, candidate["files"])
+    return destination

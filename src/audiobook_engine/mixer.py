@@ -1,6 +1,7 @@
 """Mix scheduled audio in blocks and write aligned pre-master tracks."""
 
 from collections import defaultdict
+from collections.abc import Callable
 from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
@@ -96,7 +97,7 @@ def _ducking_gain(start: int, end: int, speech: list[Clip], settings: dict) -> n
 
 def write_mix(
     path: Path | BinaryIO, clips: list[Clip], timeline: dict, *, stems: dict[str, Path] | None = None,
-    frame_range: tuple[int, int] | None = None,
+    frame_range: tuple[int, int] | None = None, checkpoint: Callable[[], None] | None = None,
 ) -> None:
     """Write a PCM preview, or a floating-point pre-master mix and its stems."""
     first_frame, last_frame = frame_range or (0, timeline["total_frames"])
@@ -123,6 +124,8 @@ def write_mix(
             wav = stack.enter_context(sf.SoundFile(path, **audio, format="WAV", subtype="PCM_24"))
 
         for start in range(first_frame, last_frame, SAMPLE_RATE):
+            if checkpoint:
+                checkpoint()
             end = min(start + SAMPLE_RATE, last_frame)
             mix = np.zeros((end - start, CHANNELS), dtype=np.float64)
             envelope = _ducking_gain(start, end, speech, ducking) if ducking else None

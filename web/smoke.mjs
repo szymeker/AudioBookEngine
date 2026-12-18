@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
-import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { chmod, copyFile, cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -10,11 +11,23 @@ import { promisify } from "node:util";
 import { chromium } from "playwright";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
+const exec = promisify(execFile);
 const scratch = await mkdtemp(join(tmpdir(), "audiobook-studio-browser-"));
 const workspace = join(scratch, "library");
 const browserLog = join(scratch, "opened-url");
 const launcherBrowser = join(scratch, "test-browser");
 const devBrowser = process.env.STUDIO_BROWSER;
+const demo = join(root, "docs", "examples");
+
+function offlineEnv() {
+  const env = {
+    ...process.env, AUDIOBOOK_WORKSPACE: workspace, BROWSER: launcherBrowser, STUDIO_SMOKE_URL_LOG: browserLog,
+    PYTHONPATH: [scratch, process.env.PYTHONPATH].filter(Boolean).join(":"),
+  };
+  delete env.ELEVENLABS_API_KEY;
+  delete env.OPENAI_API_KEY;
+  return env;
+}
 
 async function waitForOrigin(process) {
   return new Promise((resolve, reject) => {
@@ -38,11 +51,7 @@ async function waitForOrigin(process) {
 }
 
 async function runLauncher(browser, launcher, args, scenario) {
-  const env = {
-    ...process.env, AUDIOBOOK_WORKSPACE: workspace, BROWSER: launcherBrowser, STUDIO_SMOKE_URL_LOG: browserLog,
-  };
-  delete env.ELEVENLABS_API_KEY;
-  delete env.OPENAI_API_KEY;
+  const env = offlineEnv();
   const context = await browser.newContext({ serviceWorkers: "block", viewport: { width: 1440, height: 980 } });
   const child = spawn(join(root, launcher), args, { cwd: scratch, env, stdio: ["ignore", "pipe", "pipe"] });
   const stopped = once(child, "close");
@@ -50,6 +59,7 @@ async function runLauncher(browser, launcher, args, scenario) {
     const origin = await waitForOrigin(child);
     const external = [];
     const scriptErrors = [];
+    const credentialChecks = [];
     await context.route("**/*", route => {
       const url = new URL(route.request().url());
       if (url.origin === origin) return route.continue();
@@ -58,6 +68,10 @@ async function runLauncher(browser, launcher, args, scenario) {
     });
     const page = await context.newPage();
     page.on("pageerror", error => scriptErrors.push(error.message));
+    page.on("response", response => {
+      if (!response.url().includes("/api/v1/") || !response.headers()["content-type"]?.includes("application/json")) return;
+      credentialChecks.push(response.text().then(text => !text.includes("test-key-not-for-logs"), () => true));
+    });
     await page.goto(origin);
     await scenario(page);
     if (launcher.endsWith(".command")) {
@@ -70,6 +84,8 @@ async function runLauncher(browser, launcher, args, scenario) {
     }
     assert.deepEqual(external, [], "The browser workflow must stay on the launcher's loopback origin");
     assert.deepEqual(scriptErrors, []);
+    assert((await Promise.all(credentialChecks)).every(Boolean), "The fake provider key must stay on the server");
+    assert(!(await page.locator("body").innerText()).includes("test-key-not-for-logs"));
     console.log(`${launcher} passed the offline browser workflow`);
   } finally {
     await context.close();
@@ -177,8 +193,7 @@ async function verifyScriptEditor(page, manifest) {
   const digest = savedMarkdown.match(/source_sha256: ([a-f0-9]{64})/)?.[1];
   assert(digest);
   assert.equal(await readFile(join(directory, "sources", `${digest}.md`), "utf8"), markdown);
-  const validate = promisify(execFile);
-  await validate(join(root, "audiobook"), ["--project", manifest, "validate", "PROLOGUE"]);
+  await exec(join(root, "audiobook"), ["--project", manifest, "validate", "PROLOGUE"]);
   const plan = JSON.parse(await readFile(join(directory, "output", "plan.json"), "utf8"));
   assert.deepEqual(plan.scenes[0].events.map(event => event.id), await allIds());
   assert.equal(plan.scenes[0].events[0].origin.line, 3);
@@ -276,7 +291,6 @@ async function verifyAudioEditor(page, project, demo) {
   await page.reload();
   await cue("F001").getByRole("button", { name: "Takes" }).click();
   await audio.getByRole("listitem").filter({ hasText: "F001.wav" }).getByText("Selected and locked").waitFor();
-  const exec = promisify(execFile);
   await exec(join(root, "audiobook"), ["--project", project, "render", "DEMO"]);
   const timeline = JSON.parse(await readFile(join(project, "output", "timeline.json"), "utf8"));
   assert.equal(timeline.total_frames / timeline.sample_rate, 6.5);
@@ -322,9 +336,252 @@ async function verifySynthesis(page, requests) {
   await page.getByRole("region", { name: "Audio audition" }).getByText(/Take \d+ · Synthesized/).waitFor();
 }
 
+function buildPanel(page) {
+  return page.getByRole("region", { name: "Build and release" });
+}
+
+async function renderReady(panel, action) {
+  const [response] = await Promise.all([
+    panel.page().waitForResponse(response => response.url().endsWith("/renders") && response.request().method() === "POST"),
+    panel.getByRole("button", { name: action, exact: true }).click(),
+  ]);
+  assert.equal(response.status(), 202, await response.text());
+  const job = await response.json();
+  await panel.locator(`[data-job-id="${job.id}"]`).getByText("Ready", { exact: true }).waitFor();
+}
+
+function localUrl(page, path) {
+  return new URL(path, page.url()).href;
+}
+
+function episodeApi(url) {
+  const [, id, episode] = new URL(url).hash.split("/");
+  return `/api/v1/projects/${id}/episodes/${episode}`;
+}
+
+async function verifyBlankBuild(page, demo) {
+  await page.getByRole("main").getByRole("link", { name: "New project" }).click();
+  await page.getByLabel("Project title").fill("Studio timing demo");
+  await page.getByRole("button", { name: "Create project" }).click();
+  await addEpisode(page, "DEMO", "Timing check");
+  await addCharacter(page, "funia", "Funia");
+  await addCharacter(page, "leon", "Leon");
+  await page.getByRole("link", { name: "Edit script for Timing check" }).click();
+  await page.getByRole("button", { name: "Add scene" }).click();
+  const scene = sceneAt(page, 1);
+  async function add(type, position, label) {
+    await scene.getByLabel("Cue type").selectOption(type);
+    await scene.getByRole("button", { name: "Add cue" }).click();
+    return scene.getByRole("listitem", { name: `Cue ${position} · ${label}`, exact: true });
+  }
+  async function media(cue, file) {
+    await cue.getByLabel("Import sound effect WAV").setInputFiles(join(demo, "media", file));
+    await page.getByText("Audio imported. Save the script to attach it.").waitFor();
+  }
+  async function mix(cue, label, value) {
+    const details = cue.locator("details").filter({ hasText: "Mix settings" });
+    if ((await details.getAttribute("open")) === null) await details.locator("summary").click();
+    await cue.getByLabel(label, { exact: true }).fill(value);
+  }
+
+  const intro = await add("sfx", 1, "Sound effect");
+  await media(intro, "biuro_intro.wav");
+  await mix(intro, "Duration (ms)", "2000");
+  const funia = await add("dialogue", 2, "Dialogue");
+  await funia.getByLabel("Speaker").selectOption("funia");
+  await funia.getByLabel("Dialogue text").fill("Jak brzmią te kroki?");
+  await mix(funia, "Pause after (ms)", "300");
+  const fx = await add("sfx", 3, "Sound effect");
+  await media(fx, "footsteps.wav");
+  await fx.getByLabel("Playback").selectOption("overlay");
+  await mix(fx, "Gain (dB)", "-18");
+  const leon = await add("dialogue", 4, "Dialogue");
+  await leon.getByLabel("Speaker").selectOption("leon");
+  await leon.getByLabel("Dialogue text").fill("Słyszę trzy.");
+  await mix(leon, "Delay (ms)", "400");
+  const pause = await add("pause", 5, "Pause");
+  await pause.getByLabel("Pause (ms)").fill("2000");
+  await saveScript(page);
+
+  const audio = page.getByRole("region", { name: "Audio audition" });
+  for (const [cue, file] of [[funia, "F001.wav"], [leon, "L001.wav"]]) {
+    await cue.getByRole("button", { name: "Takes" }).click();
+    await audio.getByLabel("Import voice WAV").setInputFiles(join(demo, "overrides", file));
+    await audio.getByText("Current take", { exact: true }).waitFor();
+    await audio.getByRole("button", { name: "Close audio" }).click();
+  }
+  await page.reload();
+  const panel = buildPanel(page);
+  await renderReady(panel, "Render episode");
+  const studioTimelineUrl = await panel.getByRole("link", { name: "Timeline JSON" }).getAttribute("href");
+  const studioTimeline = await page.evaluate(url => fetch(url).then(response => response.json()), studioTimelineUrl);
+  assert.equal(studioTimeline.total_frames, 312000);
+  assert.equal(studioTimeline.sample_rate, 48000);
+  assert.deepEqual(studioTimeline.events.map(event => [event.start_frame, event.end_frame, event.cursor_after_frame]), [
+    [0, 96000, 96000], [96000, 144000, 158400], [158400, 216000, 158400],
+    [177600, 216000, 216000], [216000, 312000, 312000],
+  ]);
+
+  const jobs = await page.evaluate(url => fetch(url).then(response => response.json()), `${episodeApi(page.url())}/renders`);
+  const rawUrl = studioTimelineUrl.replace(/timeline\.json$/, "pre-master.wav");
+  const raw = await page.request.get(localUrl(page, rawUrl));
+  assert.equal(raw.status(), 200);
+  const localPremaster = join(scratch, "studio-pre-master.wav");
+  await writeFile(localPremaster, await raw.body());
+  const directories = await readdir(workspace);
+  const manifests = await Promise.all(directories.map(async name => {
+    const path = join(workspace, name, "project.yaml");
+    return [path, await readFile(path, "utf8")];
+  }));
+  const [manifest] = manifests.find(([, source]) => source.includes("title: Studio timing demo"));
+  const cliEnv = offlineEnv();
+  await exec(join(root, "audiobook"), ["--project", manifest, "build", "DEMO"], { env: cliEnv });
+  const output = join(dirname(manifest), "episodes", "DEMO", "output", "build");
+  assert.deepEqual(studioTimeline, JSON.parse(await readFile(join(output, "timeline.json"), "utf8")));
+  await exec(join(root, ".venv", "bin", "python"), ["-c", [
+    "import numpy as np, soundfile as sf, sys",
+    "studio, sr = sf.read(sys.argv[1])",
+    "cli, cr = sf.read(sys.argv[2])",
+    "assert (sr, cr) == (48000, 48000)",
+    "assert studio.shape == (312000, 2)",
+    "np.testing.assert_array_equal(studio, cli)",
+    "assert np.any(studio[158400:177600] != 0, axis=0).all()",
+    "assert not studio[216000:].any()",
+  ].join("\n"), localPremaster, join(output, "pre-master.wav")], { env: cliEnv });
+  assert.equal(jobs.filter(job => job.kind === "episode").length, 1);
+}
+
+async function verifyReleaseWorkflow(page, project, demo, gate, calls) {
+  await page.getByRole("link", { name: "Release demo" }).click();
+  await page.getByRole("link", { name: "Edit script for Próba montażu" }).click();
+  const panel = buildPanel(page);
+  const result = () => panel.locator("[data-job-id]");
+  await renderReady(panel, "Preview scene");
+  const preview = await result().getAttribute("data-job-id");
+  await renderReady(panel, "Build release candidate");
+  const firstBuild = await result().getAttribute("data-job-id");
+  await panel.getByRole("region", { name: "Quality control" }).getByText("LUFS").waitFor();
+  assert.equal(await panel.getByRole("button", { name: "Approve mix" }).isDisabled(), true);
+
+  const audio = page.getByRole("region", { name: "Audio audition" });
+  await page.locator("#cue-F001").getByRole("button", { name: "Takes" }).click();
+  await audio.getByLabel("Import voice WAV").setInputFiles({
+    name: "Alternate Funia.wav", mimeType: "audio/wav", buffer: await readFile(join(demo, "overrides", "L001.wav")),
+  });
+  const alternate = audio.getByRole("listitem").filter({ hasText: "Alternate Funia.wav" });
+  await alternate.getByRole("button", { name: "Select take" }).click();
+  await alternate.getByText("Current take", { exact: true }).waitFor();
+  await audio.getByRole("button", { name: "Close audio" }).click();
+  await panel.getByText("Outdated render", { exact: true }).waitFor();
+  await panel.getByLabel("Recent render jobs").selectOption(preview);
+  await panel.getByText("Outdated render", { exact: true }).waitFor();
+  await page.getByLabel("Pause (ms)", { exact: true }).fill("2250");
+  await saveScript(page);
+
+  const url = episodeApi(page.url());
+  const revision = await page.evaluate(url => fetch(`${url}/script`).then(response => response.json()).then(data => data.revision), url);
+  const stale = await page.request.post(localUrl(page, `${url}/renders/${firstBuild}/approve`), {
+    headers: { "X-Audiobook-Studio": "1" }, data: { revision, reviewer: "Studio test", listened: true },
+  });
+  assert.equal(stale.status(), 409);
+  assert.equal((await stale.json()).error.code, "stale_render");
+
+  await rm(gate);
+  await panel.getByRole("button", { name: "Build release candidate" }).click();
+  await panel.getByRole("status").getByText("Checking media", { exact: true }).waitFor();
+  const jobId = await result().getAttribute("data-job-id");
+  try {
+    const duplicate = await page.request.post(localUrl(page, `${url}/renders`), {
+      headers: { "X-Audiobook-Studio": "1" }, data: { revision, kind: "release" },
+    });
+    assert.equal(duplicate.status(), 202);
+    assert.equal((await duplicate.json()).id, jobId);
+    await page.reload();
+    await panel.getByRole("status").getByText("Checking media", { exact: true }).waitFor();
+    assert.equal(await result().getAttribute("data-job-id"), jobId);
+  } finally {
+    await writeFile(gate, "");
+  }
+
+  await panel.getByRole("status").getByText("Ready", { exact: true }).waitFor();
+  assert.equal(await readFile(calls, "utf8"), "11", "The duplicate and refresh must not start another build");
+  const rendered = panel.getByLabel("Release candidate", { exact: true });
+  const playerSource = await rendered.getAttribute("src");
+  const audioResponse = await page.request.get(localUrl(page, playerSource), { headers: { Range: "bytes=0-31" } });
+  assert.equal(audioResponse.status(), 206);
+  await panel.getByLabel("Listening reviewer").fill("Studio test");
+  await panel.getByLabel("Review notes").fill("Offline browser acceptance run");
+  await panel.getByLabel("I reviewed the mix on headphones and a small speaker.").check();
+  await panel.getByRole("button", { name: "Approve mix" }).click();
+  await panel.getByRole("status").getByText("Mix approved", { exact: true }).waitFor();
+  const unpublished = await page.request.get(localUrl(page, `${url}/renders/${jobId}/downloads/distribution.mp3`));
+  assert.equal(unpublished.status(), 404);
+  await panel.getByRole("button", { name: "Export release" }).click();
+  const downloadLink = panel.getByRole("link", { name: "distribution.mp3", exact: true });
+  const [download] = await Promise.all([page.waitForEvent("download"), downloadLink.click()]);
+  assert.equal(download.suggestedFilename(), "distribution.mp3");
+  const manifestUrl = await panel.getByRole("link", { name: "manifest.json", exact: true }).getAttribute("href");
+  const packaged = await (await page.request.get(localUrl(page, manifestUrl))).json();
+  assert.equal(packaged.listening_approval.reviewer, "Studio test");
+  assert.equal(packaged.listening_approval.notes, "Offline browser acceptance run");
+  assert.equal(packaged.usage.settled_credits, 0);
+  assert.deepEqual(
+    Buffer.from(await readFile(await download.path())),
+    Buffer.from(await readFile(join(project, "output", packaged.build_id, "distribution.mp3"))),
+  );
+
+  const sub = await panel.getByRole("link", { name: "subtitles.srt", exact: true }).getAttribute("href");
+  assert.match(await (await page.request.get(localUrl(page, sub))).text(), /Funia: Jak brzmią te kroki/);
+  await page.reload();
+  await panel.getByText("Release downloads", { exact: true }).waitFor();
+}
+
+async function verifyMissingMediaAndConflict(page, project) {
+  const asset = join(project, "media", "footsteps.wav");
+  const source = await readFile(asset);
+  const script = join(project, "production.yaml");
+  await page.getByRole("link", { name: "Release demo" }).click();
+  await page.getByRole("link", { name: "Edit script for Próba montażu" }).click();
+  const panel = buildPanel(page);
+  await panel.getByRole("status").getByText("Mix approved", { exact: true }).waitFor();
+  await rm(asset);
+  try {
+    await panel.getByRole("button", { name: "Build release candidate" }).click();
+    await panel.getByRole("status").getByText("Failed", { exact: true }).waitFor();
+    const missing = panel.getByRole("list", { name: "Cue issues" });
+    await missing.getByText("media file is missing", { exact: false }).waitFor();
+    await missing.getByRole("link", { name: "FX01" }).click();
+    assert.equal(await page.locator("#cue-FX01").evaluate(el => el === document.activeElement), true);
+    assert.equal(await panel.getByRole("button", { name: "Approve mix" }).count(), 0);
+    assert.equal(await panel.getByRole("button", { name: "Export release" }).count(), 0);
+  } finally {
+    await writeFile(asset, source);
+  }
+
+  await page.getByLabel("Pause (ms)", { exact: true }).fill("2750");
+  const outside = (await readFile(script, "utf8")).replace("duration_ms: 2250", "duration_ms: 2500");
+  assert.match(outside, /duration_ms: 2500/);
+  await writeFile(script, outside);
+  await page.getByRole("button", { name: "Save script" }).click();
+  const conflict = page.getByRole("region", { name: "Script changed on disk" });
+  await conflict.getByText(/duration_ms: 2500/).waitFor();
+  assert.equal(await page.getByLabel("Pause (ms)", { exact: true }).inputValue(), "2750");
+  assert.equal(await readFile(script, "utf8"), outside);
+}
+
 let browser;
 try {
   await mkdir(workspace);
+  await writeFile(join(scratch, "sitecustomize.py"), [
+    "import ipaddress, sys",
+    "def loopback_only(event, args):",
+    "    if event == 'socket.connect' and isinstance(args[1], tuple):",
+    "        if not ipaddress.ip_address(args[1][0]).is_loopback:",
+    "            raise RuntimeError('Non-loopback Studio connection')",
+    "    if event == 'socket.getaddrinfo' and args[0] not in ('127.0.0.1', '::1', 'localhost', None):",
+    "        raise RuntimeError('Non-loopback Studio lookup')",
+    "sys.addaudithook(loopback_only)",
+  ].join("\n"));
   await writeFile(launcherBrowser, '#!/bin/sh\nprintf "%s\\n" "$1" > "$STUDIO_SMOKE_URL_LOG"\n');
   await chmod(launcherBrowser, 0o700);
   browser = await chromium.launch({
@@ -400,7 +657,47 @@ try {
     await verifyScriptEditor(page, manifest);
   });
 
-  const demo = join(root, "docs", "examples");
+  await runLauncher(browser, "audiobook", ["studio", "--no-browser"], page => verifyBlankBuild(page, demo));
+
+  const releaseProject = join(workspace, "Release demo");
+  await mkdir(releaseProject);
+  for (const file of ["project.yaml", "production.yaml", "source.md", "media", "overrides"]) {
+    await cp(join(demo, file), join(releaseProject, file), { recursive: true });
+  }
+  const provenance = ["release:", "  media:"];
+  for (const file of ["media/biuro_intro.wav", "media/footsteps.wav", "overrides/F001.wav", "overrides/L001.wav"]) {
+    const digest = createHash("sha256").update(await readFile(join(releaseProject, file))).digest("hex");
+    provenance.push(`    ${digest}: {source: Isolated browser test fixture, rights: Test use only}`);
+  }
+  const releaseManifest = join(releaseProject, "project.yaml");
+  await writeFile(releaseManifest, (await readFile(releaseManifest, "utf8")).replace(
+    "release: {synthetic: true}", provenance.join("\n"),
+  ));
+  const gate = join(scratch, "allow-release-build");
+  const builds = join(scratch, "release-build-count");
+  await writeFile(gate, "");
+  await writeFile(builds, "");
+  const gatedLauncher = [
+    "import os, sys, time",
+    "from pathlib import Path",
+    "from audiobook_engine.studio import rendering",
+    "from audiobook_engine.studio.server import run_studio",
+    "stage = rendering.stage_release_candidate",
+    "def wait_to_render(*args, **kwargs):",
+    "    with Path(sys.argv[2]).open('a') as log:",
+    "        log.write('1')",
+    "    for _ in range(300):",
+    "        if Path(sys.argv[1]).exists():",
+    "            return stage(*args, **kwargs)",
+    "        time.sleep(0.1)",
+    "    raise RuntimeError('The browser did not release its test gate')",
+    "rendering.stage_release_candidate = wait_to_render",
+    "run_studio(Path(os.environ['AUDIOBOOK_WORKSPACE']), port=0, ui_dir=None, open_browser=False)",
+  ].join("\n");
+  await runLauncher(browser, ".venv/bin/python", ["-c", gatedLauncher, gate, builds],
+    page => verifyReleaseWorkflow(page, releaseProject, demo, gate, builds));
+  await runLauncher(browser, "audiobook", ["studio", "--no-browser"], page => verifyMissingMediaAndConflict(page, releaseProject));
+
   const audioProject = join(workspace, "Audio demo");
   await mkdir(audioProject);
   for (const file of ["project.yaml", "production.yaml", "source.md"]) {

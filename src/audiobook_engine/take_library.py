@@ -15,7 +15,7 @@ import soundfile as sf
 
 from audiobook_engine.audio import AudioError, read_samples
 from audiobook_engine.spend import SPEND_SCHEMA, SpendLedger
-from audiobook_engine.studio.job_store import CREATE_JOBS, StudioJobs
+from audiobook_engine.studio.job_store import CREATE_JOBS, CREATE_RENDER_JOBS, RenderJobs, StudioJobs
 
 
 class TakeError(Exception):
@@ -85,6 +85,7 @@ class TakeLibrary:
         self._db = database
         self.spend = SpendLedger(database)
         self.studio_jobs = StudioJobs(database)
+        self.render_jobs = RenderJobs(database)
 
     @classmethod
     @contextmanager
@@ -108,8 +109,10 @@ class TakeLibrary:
                     database.execute("ALTER TABLE takes ADD COLUMN label TEXT")
                     database.execute("ALTER TABLE line_state ADD COLUMN prefer_selected INTEGER NOT NULL DEFAULT 0")
                     database.execute(CREATE_JOBS)
-                    database.execute("PRAGMA user_version = 3")
-                elif version != 3:
+                if version in (0, 1, 2, 3):
+                    database.execute(CREATE_RENDER_JOBS)
+                    database.execute("PRAGMA user_version = 4")
+                elif version != 4:
                     raise TakeError(f"Unsupported take library version {version} in {path}.")
                 yield cls(root, database)
         except sqlite3.Error as exc:

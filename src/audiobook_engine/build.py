@@ -5,6 +5,7 @@ import math
 import re
 import shutil
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass
 from hashlib import file_digest, sha256
 from pathlib import Path
@@ -84,7 +85,9 @@ def _loudnorm_stats(log: str, path: Path, fields: tuple[str, ...]) -> dict[str, 
     return {field: None if value == -math.inf else value for field, value in values.items()}
 
 
-def _master_release(executable: str, mix: Path, master: Path, report: dict) -> list[tuple[int, int]]:
+def _master_release(
+    executable: str, mix: Path, master: Path, report: dict, checkpoint: Callable[[str], None],
+) -> list[tuple[int, int]]:
     profile = f"loudnorm=I={TARGET_LUFS}:TP={PEAK_LIMIT_DBTP - ENCODER_HEADROOM_DB}:LRA=50"
     first_pass = _ffmpeg(
         executable, mix, "-af",
@@ -100,6 +103,7 @@ def _master_release(executable: str, mix: Path, master: Path, report: dict) -> l
     if any(value is None for value in stats.values()):
         raise BuildError("The pre-master mix has no measurable loudness for two-pass mastering.")
     measured = ":".join(f"{option}={stats[field]}" for field, option in fields.items())
+    checkpoint("Mastering")
     _ffmpeg(
         executable, mix, "-af", f"{profile}:{measured}:linear=true",
         "-ar", str(SAMPLE_RATE), "-c:a", "pcm_s24le", str(master),
@@ -173,6 +177,7 @@ def schedule_build(compilation: Compilation) -> tuple[dict, list[Clip]]:
 def stage_build(
     executable: str, compilation: Compilation, timeline: dict, clips: list[Clip], staged: Path,
     report: dict, *, release: bool = False,
+    progress: Callable[[str], None] = lambda _: None, checkpoint: Callable[[], None] | None = None,
 ) -> None:
     """Render audio and QC to a working directory without publishing any files."""
     frames = timeline["total_frames"]
@@ -225,10 +230,15 @@ def stage_build(
     if release:
         report["qc_errors"] = qc_issues
     try:
-        write_mix(mix, clips, timeline, stems={track: staged / name for track, name in stem_names.items()})
+        progress("Mixing audio")
+        write_mix(
+            mix, clips, timeline, stems={track: staged / name for track, name in stem_names.items()},
+            checkpoint=checkpoint,
+        )
+        progress("Measuring loudness")
         if release:
             report["mastering"]["passes"] = 2
-            report["detected_silences"] = _master_release(executable, mix, master, report)
+            report["detected_silences"] = _master_release(executable, mix, master, report, progress)
         else:
             input_levels = _measure(executable, mix)
             loudness = input_levels["integrated_lufs"]
@@ -238,9 +248,11 @@ def stage_build(
                 gain = min(gain, PEAK_LIMIT_DBTP - ENCODER_HEADROOM_DB - peak)
             gain = round(gain, 3)
             report["mastering"].update(gain_db=gain, input=input_levels)
+            progress("Mastering")
             _ffmpeg(
                 executable, mix, "-af", f"volume={gain}dB:precision=double", "-c:a", "pcm_s24le", str(master),
             )
+        progress("Checking the master")
         audio[master.name] = _check_audio(
             executable, master, frames, ("WAV", "WAVEX"), "PCM_24", 0, issues, strict=release,
         )
@@ -249,9 +261,11 @@ def stage_build(
         if release:
             mp3_outputs["distribution.mp3"] = compilation.plan["title"]
         for name, title in mp3_outputs.items():
+            progress(f"Encoding {name}")
             path = staged / name
             metadata = ("-metadata", f"title={title}") if title is not None else ()
             _ffmpeg(executable, master, "-c:a", "libmp3lame", "-b:a", f"{MP3_BITRATE_KBPS}k", *metadata, str(path))
+            progress(f"Checking {name}")
             audio[name] = _check_audio(
                 executable, path, frames, ("MP3",), "MPEG_LAYER_III", MP3_PADDING_FRAMES, issues, strict=release,
             )

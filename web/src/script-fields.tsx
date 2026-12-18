@@ -135,7 +135,7 @@ function CueRow({ cue, index, count, options, earlier, issues, audio, onEdit, on
   const issueId = useId();
   const performance = cue.type === "dialogue" || cue.type === "recording";
   const media = cue.type === "sfx" || cue.type === "ambience" || cue.type === "music";
-  const mode = cue.mode ?? (cue.type === "sfx" ? "sequential" : "overlay");
+  const mode = cue.mode ?? (cue.type === "ambience" || cue.type === "music" ? "overlay" : "sequential");
 
   return (
     <li className={`cue${audio.active === cue.id ? " cue-playing" : ""}`} id={`cue-${cue.id}`} tabIndex={-1}

@@ -322,3 +322,21 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   .settings-form { grid-template-columns: minmax(0, 1fr); }
   .script-comparison, .script-metadata, .cue-fields { grid-template-columns: minmax(0, 1fr); }
 }
+
+.render-panel, .render-result, .render-qc { display: grid; gap: 14px; }
+.render-panel { margin-bottom: 18px; }
+.render-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.render-controls .field { flex: 1 1 180px; }
+.render-result { padding-top: 16px; border-top: 1px solid var(--line); }
+.render-result h3 { margin: 0; font-size: 1rem; }
+.render-result audio { width: min(100%, 560px); }
+.render-result a { color: var(--accent-deep); text-underline-offset: .15em; }
+.render-result .actions > a + a { margin-left: 8px; }
+.render-qc { padding: 14px; border: 1px solid var(--line); border-radius: 8px; }
+.render-qc table { width: 100%; max-width: 520px; border-collapse: collapse; text-align: left; }
+.render-qc th, .render-qc td { padding: 5px 8px 5px 0; border-bottom: 1px solid var(--line); }
+.render-build-id { color: var(--muted); font-size: .86rem; overflow-wrap: anywhere; }
+.render-approval { max-width: 520px; }
+.render-issues, .render-qc ul, .release-downloads ul { margin: 0; padding-left: 20px; }
+.release-downloads summary { cursor: pointer; font-weight: 650; }
+.release-downloads ul { margin-top: 8px; columns: 2 185px; overflow-wrap: anywhere; }

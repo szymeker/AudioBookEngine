@@ -20,11 +20,13 @@ from audiobook_engine.script import Identifier, SHA256
 from audiobook_engine.studio.audio import EpisodeAudio
 from audiobook_engine.studio.contracts import (
     AuditionRequest, CreditAuthorization, CueTakes, EpisodeAdd, EpisodeOrder, EpisodeRename, EpisodeScript,
-    ErrorResponse, FieldIssue, ImportedScript, MediaID, MediaUpload, ProjectCreate, ProjectDetails, ProjectID,
-    ProjectList, ProjectUpdate, RegisterAsset, ScriptImport, ScriptSave, StudioError, SynthesisQuote,
+    ErrorResponse, FieldIssue, ImportedScript, MediaID, MediaUpload, MixApproval, ProjectCreate, ProjectDetails, ProjectID,
+    ProjectList, ProjectUpdate, RegisterAsset, RenderRequest, RenderStatus, RevisionRequest,
+    ScriptImport, ScriptSave, StudioError, SynthesisQuote,
     SynthesisReview, SynthesisStatus, TakeChange, TakeID,
 )
 from audiobook_engine.studio.media import WAV_TYPE, media_path, upload_wav
+from audiobook_engine.studio.rendering import StudioRendering
 from audiobook_engine.studio.scripts import EpisodeScripts
 from audiobook_engine.studio.synthesis import StudioSynthesis
 from audiobook_engine.studio.workspace import Workspace
@@ -59,6 +61,7 @@ def create_app(
     scripts = EpisodeScripts(workspace)
     audio = EpisodeAudio(scripts)
     synthesis = StudioSynthesis(audio)
+    rendering = StudioRendering(audio)
     authority = f"{HOST}:{port}"
     origin = f"http://{authority}"
     bundle = ui_dir.expanduser().resolve() if ui_dir else Path(__file__).with_name("web")
@@ -220,6 +223,47 @@ def create_app(
     @api.get(f"{review_path}/{{review_id}}", responses=_responses(404, 409))
     def synthesis_status(project_id: ProjectID, episode_id: str, review_id: MediaID) -> SynthesisStatus:
         return synthesis.status(project_id, episode_id, review_id)
+
+    @api.post(f"{review_path}/{{review_id}}/cancel", dependencies=write, responses=_responses(404))
+    def cancel_synthesis(project_id: ProjectID, episode_id: str, review_id: MediaID) -> SynthesisStatus:
+        return synthesis.cancel(project_id, episode_id, review_id)
+
+    render_path = "/projects/{project_id}/episodes/{episode_id}/renders"
+    job_path = f"{render_path}/{{job_id}}"
+
+    @api.get(render_path, responses=_responses(404))
+    def list_renders(project_id: ProjectID, episode_id: str) -> list[RenderStatus]:
+        return rendering.list(project_id, episode_id)
+
+    @api.post(render_path, status_code=202, dependencies=write, responses=_responses(404, 409))
+    def start_render(
+        project_id: ProjectID, episode_id: str, payload: RenderRequest, background: BackgroundTasks,
+    ) -> RenderStatus:
+        return rendering.start(project_id, episode_id, payload, background)
+
+    @api.post(f"{job_path}/cancel", dependencies=write, responses=_responses(404))
+    def cancel_render(project_id: ProjectID, episode_id: str, job_id: MediaID) -> RenderStatus:
+        return rendering.cancel(project_id, episode_id, job_id)
+
+    @api.post(f"{job_path}/approve", dependencies=write, responses=_responses(404, 409))
+    def approve_render(
+        project_id: ProjectID, episode_id: str, job_id: MediaID, payload: MixApproval,
+    ) -> RenderStatus:
+        return rendering.release(project_id, episode_id, job_id, payload.revision, payload)
+
+    @api.post(f"{job_path}/export", dependencies=write, responses=_responses(404, 409))
+    def export_render(
+        project_id: ProjectID, episode_id: str, job_id: MediaID, payload: RevisionRequest,
+    ) -> RenderStatus:
+        return rendering.release(project_id, episode_id, job_id, payload.revision)
+
+    @api.get(f"{job_path}/files/{{name}}", response_class=FileResponse, responses=_responses(404))
+    def render_file(project_id: ProjectID, episode_id: str, job_id: MediaID, name: str) -> FileResponse:
+        return rendering.artifact(project_id, episode_id, job_id, name)
+
+    @api.get(f"{job_path}/downloads/{{name}}", response_class=FileResponse, responses=_responses(404))
+    def release_download(project_id: ProjectID, episode_id: str, job_id: MediaID, name: str) -> FileResponse:
+        return rendering.artifact(project_id, episode_id, job_id, name, exported=True)
 
     @api.post(
         "/projects/{project_id}/media", status_code=201, dependencies=write,

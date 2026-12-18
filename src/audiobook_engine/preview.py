@@ -104,7 +104,10 @@ def _apply_room(
     return replace(clip, wet_samples=wet), {**room, "impulse_response_sha256": impulse.sha256}
 
 
-def schedule_episode(compilation: Compilation, *, allow_missing: bool = False) -> tuple[dict, list[Clip]]:
+def schedule_episode(
+    compilation: Compilation, *, allow_missing: bool = False, collect_errors: bool = False,
+    checkpoint: Callable[[], None] | None = None,
+) -> tuple[dict, list[Clip]]:
     """Resolve and decode the local cues before writing any audio outputs."""
     cursor = 0
     events = []
@@ -116,6 +119,8 @@ def schedule_episode(compilation: Compilation, *, allow_missing: bool = False) -
     for scene in compilation.plan["scenes"]:
         environment = scene["environment"]
         for event in scene["events"]:
+            if checkpoint:
+                checkpoint()
             kind = event["type"]
             entry = {
                 "id": event["id"],
@@ -140,7 +145,7 @@ def schedule_episode(compilation: Compilation, *, allow_missing: bool = False) -
                         anchor["offset_ms"] + event["delay_ms"]
                     ) * FRAMES_PER_MS
                 path = compilation.project_root / media if media else None
-                if allow_missing:
+                if allow_missing or collect_errors:
                     issue = None
                     if path is None:
                         issue = event.get("asset_issue") or event["take_issue"]
@@ -161,6 +166,9 @@ def schedule_episode(compilation: Compilation, *, allow_missing: bool = False) -
                         clip, entry["room"] = _apply_room(compilation.project_root, clip, rooms[environment], decoded)
                         entry["tail_end_frame"] = clip.rendered_end
                 except (PreviewError, sf.SoundFileError, OSError, ValueError) as exc:
+                    if collect_errors:
+                        events.append({**entry, "issue": str(exc)})
+                        continue
                     source = event["source"]
                     script = compilation.project_root / source["path"]
                     location = f"{script}:{source['line']}:{source['column']}"
@@ -210,6 +218,29 @@ def schedule_episode(compilation: Compilation, *, allow_missing: bool = False) -
     if ducking := compilation.plan.get("music_ducking"):
         timeline["music_ducking"] = ducking
     return timeline, clips
+
+
+def scene_range(scene_id: str, timeline: dict, clips: list[Clip]) -> tuple[int, int, list[dict]]:
+    """Find the scene's frame range in the production mix, including its tails."""
+    scene_start = 0
+    events = []
+    for event in timeline["events"]:
+        if event["scene_id"] == scene_id:
+            events.append(event)
+        elif events:
+            break
+        else:
+            scene_start = event.get("cursor_after_frame", scene_start)
+    available = [event for event in events if "issue" not in event]
+    if not available:
+        raise PreviewError("No audio to audition in this scene. " + " ".join(
+            f"{event['id']}: {event['issue']}" for event in events
+        ))
+    first = min(scene_start, min(event["start_frame"] for event in available))
+    last = max(max(event["cursor_after_frame"], event["end_frame"], event.get("tail_end_frame", 0)) for event in available)
+    if last <= first or not any(clip.start < last and clip.rendered_end > first for clip in clips):
+        raise PreviewError("Import or select audio before auditioning this scene.")
+    return first, last, events
 
 
 def write_timeline(path: Path, timeline: dict, wav_path: Path) -> str:
