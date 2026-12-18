@@ -136,7 +136,7 @@ def build_episode(episode: str, project: str | Path | None = None) -> BuildResul
     speakers: dict[str, list[str]] = {}
     for scene in compilation.plan["scenes"]:
         for event in scene["events"]:
-            if event["type"] == "dialogue":
+            if event["type"] in ("dialogue", "recording"):
                 speakers.setdefault(event["character"], []).append(event["id"])
 
     output = compilation.output_dir / "build"

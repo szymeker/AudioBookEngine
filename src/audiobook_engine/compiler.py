@@ -13,7 +13,9 @@ from pydantic import ValidationError
 
 from audiobook_engine.markdown_import import map_markdown
 from audiobook_engine.project import Project, find_project_manifest
-from audiobook_engine.script import ClipEvent, Dialogue, MediaEvent, Production, ProjectSettings
+from audiobook_engine.script import (
+    ClipEvent, Dialogue, EnvironmentChange, MediaEvent, Performance, Production, ProjectSettings,
+)
 from audiobook_engine.script_input import InputFile, ScriptError, YamlInput
 
 _PLAN_VERSION = 1
@@ -43,6 +45,10 @@ def _load_workspace(episode: str, selection: str | Path | None) -> _Workspace:
     path = find_project_manifest(selection)
     manifest = YamlInput.parse(InputFile.read(path))
     settings = manifest.validate(ProjectSettings)
+    for name, room in settings.rooms.items():
+        if room.impulse_response not in settings.assets:
+            location = manifest.location("rooms", name, "impulse_response")
+            raise ScriptError(f"{location}: unknown impulse response asset {room.impulse_response!r}")
     if episode not in settings.episodes:
         raise ScriptError(f"{manifest.location('episodes')}: unknown episode {episode!r}")
     project = Project(path, manifest.value)
@@ -69,6 +75,7 @@ def _check_references(
     source_lines = len(source.lines()) if source else 0
     errors = []
     tracks = {**_BUILTIN_TRACKS, **script.tracks}
+    environments = set(settings.environments) | settings.rooms.keys()
     for track in script.tracks:
         if track in _BUILTIN_TRACKS or track.startswith("dialogue-"):
             errors.append(f"{document.location('tracks', track)}: reserved track ID {track!r}")
@@ -80,7 +87,7 @@ def _check_references(
         if scene.id in scene_ids:
             errors.append(f"{scene_at}: duplicate scene ID {scene.id!r}, first at {scene_ids[scene.id]}")
         scene_ids.setdefault(scene.id, scene_at)
-        if scene.environment not in settings.environments:
+        if scene.environment not in environments:
             location = document.location(*scene_path, "environment")
             if importing and source:
                 location = str(source.path)
@@ -118,11 +125,12 @@ def _check_references(
             event_ids.setdefault(event.id, event_at)
 
             references = []
-            if isinstance(event, Dialogue):
-                references = [
-                    ("character", event.character, settings.cast),
-                    ("emotion", event.emotion, settings.emotions),
-                ]
+            if isinstance(event, Performance):
+                references = [("character", event.character, settings.cast)]
+                if isinstance(event, Dialogue):
+                    references.append(("emotion", event.emotion, settings.emotions))
+            elif isinstance(event, EnvironmentChange):
+                references = [("environment", event.environment, environments)]
             elif isinstance(event, MediaEvent):
                 references = [("asset", event.asset, settings.assets)]
                 if event.track:
@@ -210,6 +218,7 @@ def compile_script(episode: str, project: str | Path | None = None) -> Compilati
     spoken = []
     track_kinds = {**_BUILTIN_TRACKS, **script.tracks}
     active_tracks = {}
+    environments = {scene.environment for scene in script.scenes}
     script_path = workspace.relative(document.file.path)
     for si, scene in enumerate(script.scenes):
         for ei, event in enumerate(scene.events):
@@ -218,14 +227,18 @@ def compile_script(episode: str, project: str | Path | None = None) -> Compilati
             planned["source"] = {"path": script_path, "line": line, "column": column}
             if event.origin and source:
                 planned["origin"]["path"] = workspace.relative(source.path)
-            if isinstance(event, Dialogue):
+            if isinstance(event, Performance):
                 character = workspace.settings.cast[event.character]
-                emotion = workspace.settings.emotions[event.emotion]
                 planned["resolved_character"] = character.model_dump(exclude_none=True)
-                planned["resolved_emotion"] = emotion.model_dump(exclude_none=True)
+                if isinstance(event, Dialogue):
+                    emotion = workspace.settings.emotions[event.emotion]
+                    planned["resolved_emotion"] = emotion.model_dump(exclude_none=True)
+                    text = event.text
+                else:
+                    text = event.transcript
                 planned["track"] = f"dialogue-{event.character}"
                 active_tracks[planned["track"]] = "dialogue"
-                spoken.append(f"{character.name}: {event.text}")
+                spoken.append(f"{character.name}: {text}")
                 override = workspace.episode_dir / "overrides" / f"{event.id}.wav"
                 if override.is_file():
                     planned["override_path"] = workspace.relative(override)
@@ -236,10 +249,21 @@ def compile_script(episode: str, project: str | Path | None = None) -> Compilati
                 location = workspace.manifest.location("assets", event.asset, "path")
                 asset_path = _resolve_path(workspace.project, asset.path, location)
                 planned["asset_path"] = workspace.relative(asset_path)
+            elif isinstance(event, EnvironmentChange):
+                environments.add(event.environment)
         if source:
             for direction in plan["scenes"][si]["directions"]:
                 direction["path"] = workspace.relative(source.path)
 
+    rooms = {}
+    for name, room in workspace.settings.rooms.items():
+        if name in environments:
+            asset = workspace.settings.assets[room.impulse_response]
+            location = workspace.manifest.location("assets", room.impulse_response, "path")
+            path = _resolve_path(workspace.project, asset.path, location)
+            rooms[name] = {**room.model_dump(), "impulse_response_path": workspace.relative(path)}
+    if rooms:
+        plan["rooms"] = rooms
     plan["tracks"] = active_tracks
     reading_copy = "\n\n".join(spoken) + ("\n" if spoken else "")
     plan["reading_copy_sha256"] = sha256(reading_copy.encode("utf-8")).hexdigest()

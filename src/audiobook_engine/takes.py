@@ -1,4 +1,4 @@
-"""Resolve, audition, select and approve dialogue takes through one engine workflow."""
+"""Resolve, audition, select and approve performance takes."""
 
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -27,16 +27,19 @@ class Line:
 
     @property
     def required_recording(self) -> bool:
-        return self.event["required_recording"]
+        return self.event["type"] == "recording" or self.event["required_recording"]
 
     @property
     def recording_fingerprint(self) -> str:
-        return fingerprint(canonical_json({
+        identity = {
             "language": self.language,
             "character": self.event["character"],
-            "text": self.event["text"],
-            "emotion": self.event["resolved_emotion"].get("instruction"),
-        }))
+        }
+        if self.event["type"] == "recording":
+            identity["transcript"] = self.event["transcript"]
+        else:
+            identity.update(text=self.event["text"], emotion=self.event["resolved_emotion"].get("instruction"))
+        return fingerprint(canonical_json(identity))
 
     @property
     def synthesis_fingerprint(self) -> str | None:
@@ -82,12 +85,12 @@ class TakeSession:
         self.lines: dict[str, Line] = {}
         for scene in plan["scenes"]:
             for event in scene["events"]:
-                if event["type"] == "dialogue":
+                if event["type"] in ("dialogue", "recording"):
                     line_id = event["id"]
                     self.lines[line_id] = Line(
                         plan["episode"], plan["language"], event,
                         self.override_dir / f"{line_id}.wav",
-                        SynthesisRequest.for_line(plan, event),
+                        SynthesisRequest.for_line(plan, event) if event["type"] == "dialogue" else None,
                     )
 
     @classmethod
@@ -286,6 +289,8 @@ def resolve_plan(compilation: "Compilation") -> None:
             event["take_status"] = result.status
             if result.take:
                 event["take"] = result.take.media()
+                if result.state.approved_at:
+                    event["take"]["approved_at"] = result.state.approved_at
             else:
                 event["take_issue"] = result.issue
                 if result.status != "blocked":

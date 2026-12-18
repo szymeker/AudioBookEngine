@@ -63,7 +63,7 @@ open docs/examples/output/preview.wav
 
 The demo runs for 6.5 seconds. Its four test tones stand in for the intro, Funia, footsteps and Leon. After installing the locked Python dependencies, rendering works offline with no API key or external media tool.
 
-For your own episode, put each dialogue take at `overrides/<event-id>.wav` in the episode directory and register effects under `assets` in the project manifest. The renderer accepts mono and stereo audio and writes a dry, stereo 48 kHz, 24-bit PCM preview to `output/preview.wav`. If a cue declares `duration_ms`, its resampled frame count must match exactly. The renderer reports missing or invalid media by cue and preserves the previous preview on input errors.
+For your own episode, put each dialogue take at `overrides/<event-id>.wav` in the episode directory and register effects under `assets` in the project manifest. The renderer accepts mono and stereo audio and writes an unmastered stereo 48 kHz, 24-bit PCM preview to `output/preview.wav`. If a cue declares `duration_ms`, its resampled frame count must match exactly. The renderer reports missing or invalid media by cue and preserves the previous preview on input errors.
 
 `output/timeline.json` lists the start frame, exclusive end frame and cursor position after each event. Audio entries include the track and source file's SHA-256 hash, so you can verify that repeated cues use the same recording. The timeline also records the total frame count and the preview WAV's SHA-256 hash.
 
@@ -75,6 +75,25 @@ For your own episode, put each dialogue take at `overrides/<event-id>.wav` in th
 - `duration_ms` on a media cue normally checks the resampled source length. With `loop: true`, it sets the exact playback length, repeating the source from the beginning and cutting the last iteration at the target. For a seamless loop, use a recording with matching endpoints. `fade_in_ms` and `fade_out_ms` are linear and cover the ends of the full clip. Their combined length must fit within that clip.
 - Set `music_ducking: {attenuation_db: 8, attack_ms: 100, release_ms: 250}` on the episode to lower music during scheduled dialogue. Attack leads into the start of the line and release starts at its end. Overlapping lines apply the strongest attenuation at each frame. Ambience and effects keep their authored gain.
 - A `pause` advances the cursor. To create audible silence, keep overlapping media clear of the pause interval.
+
+## Episode acoustics
+
+Register an impulse-response WAV as an asset and reference its asset ID from a room profile in `project.yaml`.
+
+```yaml
+assets:
+  towels_ir: {path: assets/rooms/towels.wav}
+rooms:
+  bathroom_towels: {impulse_response: towels_ir, wet_gain_db: -6}
+```
+
+Set `environment: bathroom_towels` on a scene or insert an event such as `{id: TOWELS-ON, type: environment, environment: bathroom_towels}` to switch rooms at the cursor. The setting applies to subsequent cues in script order, including anchored overlays. Each scene establishes its own environment. The built-in `studio` and names listed only under `environments` are dry.
+
+Use an impulse response containing reflections, with the direct impulse removed. The renderer sums the original clip and the convolved reflections once. `wet_gain_db` adjusts the reflections independently of the cue gain. Set `reverb: false` for pre-rendered effects or any cue that should bypass the room. A room change preserves earlier tails. The timeline logs the room and impulse-response hash per processed cue and gives the exclusive `tail_end_frame` separately from the dry `end_frame` used for timing and anchors. Allow the tail to decay before a pause that needs to be silent.
+
+Use `pan: -0.5` for a fixed position or `pan: {start: -0.9, end: 0.9}` for linear movement across the clip. Values run from −1 at hard left through 0 at center to +1 at hard right. Stereo sources are balanced by attenuating the opposite channel. The cue's gain, fades and pan feed both the direct sound and the room response.
+
+Create a `recording` event for sung or otherwise prerecorded words. Give it a `character` and a multiline `transcript` for the whole performance. Supply one dry `overrides/<event-id>.wav` and approve it with the existing `approve` command. The reading copy and timeline include the transcript, and the original WAV is snapshotted in the take library. Room and pan changes preserve the take approval.
 
 ## Manage dialogue takes
 
@@ -192,6 +211,19 @@ open fixtures/prologue_synthetic/output/build/preview.mp3
 ```
 
 The generator uses the local speech service and gives Tata, Leon and Julka different rates and pitches. Generated media and build outputs are local and ignored by Git. Keep this fixture in the test workflow.
+
+### Try the synthetic S01E01
+
+The [synthetic episode](fixtures/s01e01_synthetic/source.md) includes pre-rendered opening knocks, a short–long–short room comparison with a prediction pause, a two-line synthetic song and a screw that rolls toward the sofa on the right. Run the fixture on macOS with the Polish Zosia system voice installed and FFmpeg on `PATH`.
+
+```bash
+uv run --locked --no-sync python fixtures/s01e01_synthetic/generate_audio.py
+./audiobook --project fixtures/s01e01_synthetic approve S01E01 T-SONG
+./audiobook --project fixtures/s01e01_synthetic build S01E01
+open fixtures/s01e01_synthetic/output/build/preview.mp3
+```
+
+The script, voices, impulse responses and effects are artificial test material. Generated WAVs, take approvals and listening copies stay local.
 
 ## Run tests
 

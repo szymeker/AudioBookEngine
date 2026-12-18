@@ -1,0 +1,20 @@
+schema_version: 1
+episodes:
+  S01E01: .
+cast:
+  funia: {name: Funia}
+  leon: {name: Leon}
+  julka: {name: Julka}
+  tata: {name: Tata}
+emotions:
+  neutral: {}
+assets:
+  opening_long: {path: generated/opening_long.wav}
+  opening_short: {path: generated/opening_short.wav}
+  dry_knocks: {path: generated/dry_knocks.wav}
+  empty_ir: {path: generated/empty_ir.wav}
+  towels_ir: {path: generated/towels_ir.wav}
+  screw: {path: generated/screw.wav}
+rooms:
+  bathroom_empty: {impulse_response: empty_ir, wet_gain_db: -6}
+  bathroom_towels: {impulse_response: towels_ir, wet_gain_db: -6}

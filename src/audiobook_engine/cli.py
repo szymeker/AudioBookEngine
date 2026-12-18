@@ -127,7 +127,7 @@ def build(context: typer.Context, episode: str) -> None:
 
 @app.command()
 def takes(context: typer.Context, episode: str, line_id: OptionalLine = None) -> None:
-    """List dialogue takes, local WAV paths, selections and approval status."""
+    """List performance takes, local WAV paths, selections and approval status."""
     with _take_session(context, episode) as session:
         for warning in session.unmatched_overrides():
             _warn(warning)

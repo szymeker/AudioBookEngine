@@ -8,3 +8,6 @@ __pycache__/
 /fixtures/prologue_synthetic/generated/
 /fixtures/prologue_synthetic/overrides/
 /fixtures/prologue_synthetic/output/
+/fixtures/s01e01_synthetic/generated/
+/fixtures/s01e01_synthetic/overrides/
+/fixtures/s01e01_synthetic/output/

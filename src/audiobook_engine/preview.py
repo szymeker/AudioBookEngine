@@ -2,7 +2,7 @@
 
 import json
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import file_digest
 from math import gcd
 from pathlib import Path
@@ -10,11 +10,13 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 import soundfile as sf
-from scipy.signal import resample_poly
+from scipy.signal import oaconvolve, resample_poly
 
 from audiobook_engine.audio import read_samples
 from audiobook_engine.compiler import Compilation, compile_episode
-from audiobook_engine.mixer import CHANNELS, FRAMES_PER_MS, SAMPLE_RATE, Clip, PreviewError, write_mix
+from audiobook_engine.mixer import (
+    CHANNELS, FRAMES_PER_MS, SAMPLE_RATE, Clip, PreviewError, dry_samples, write_mix,
+)
 from audiobook_engine.output import publish_outputs
 
 
@@ -39,16 +41,28 @@ def _read_audio(path: Path, checksum: str | None) -> _DecodedAudio:
     return _DecodedAudio(samples, digest)
 
 
-def _clip_for_event(
-    event: dict, path: Path, start: int, decoded: dict[tuple[Path, str | None], _DecodedAudio],
-) -> tuple[Clip, str]:
-    checksum = event.get("take", {}).get("sha256")
+def _decode(
+    path: Path, checksum: str | None, decoded: dict[tuple[Path, str | None], _DecodedAudio],
+) -> _DecodedAudio:
     key = path, checksum
     if key not in decoded:
         if not path.is_file():
             raise PreviewError("media file is missing")
         decoded[key] = _read_audio(path, checksum)
-    audio = decoded[key]
+    return decoded[key]
+
+
+def _linear_gain(db: float, field: str) -> float:
+    try:
+        return 10.0 ** (db / 20)
+    except OverflowError as exc:
+        raise PreviewError(f"{field} is too large to mix") from exc
+
+
+def _clip_for_event(
+    event: dict, path: Path, start: int, decoded: dict[tuple[Path, str | None], _DecodedAudio],
+) -> tuple[Clip, str]:
+    audio = _decode(path, event.get("take", {}).get("sha256"), decoded)
     source_frames = len(audio.samples)
     frames = source_frames
     duration_ms = event.get("duration_ms")
@@ -63,11 +77,30 @@ def _clip_for_event(
     fade_out = event["fade_out_ms"] * FRAMES_PER_MS
     if fade_in + fade_out > frames:
         raise PreviewError(f"fade_in_ms and fade_out_ms exceed the {frames}-frame clip duration")
+    gain = _linear_gain(event["gain_db"], "gain_db")
+    pan = event.get("pan")
+    if isinstance(pan, dict):
+        pan = (pan["start"], pan["end"])
+    elif pan is not None:
+        pan = (pan, pan)
+    return Clip(start, frames, audio.samples, gain, event["track"], fade_in, fade_out, pan), audio.sha256
+
+
+def _apply_room(
+    root: Path, clip: Clip, room: dict, decoded: dict[tuple[Path, str | None], _DecodedAudio],
+) -> tuple[Clip, dict]:
+    path = root / room["impulse_response_path"]
     try:
-        gain = 10.0 ** (event["gain_db"] / 20)
-    except OverflowError as exc:
-        raise PreviewError("gain_db is too large to mix") from exc
-    return Clip(start, frames, audio.samples, gain, event["track"], fade_in, fade_out), audio.sha256
+        impulse = _decode(path, None, decoded)
+        gain = _linear_gain(room["wet_gain_db"], "wet_gain_db")
+        response = impulse.samples.astype(np.float64)
+        with np.errstate(over="ignore", invalid="ignore"):
+            wet = oaconvolve(dry_samples(clip, 0, clip.frames), response, axes=0) * gain
+        if not np.isfinite(wet).all():
+            raise PreviewError("convolution contains non-finite samples")
+    except (PreviewError, sf.SoundFileError, OSError, ValueError) as exc:
+        raise PreviewError(f"room impulse response {room['impulse_response']!r} ({path}): {exc}") from exc
+    return replace(clip, wet_samples=wet), {**room, "impulse_response_sha256": impulse.sha256}
 
 
 def schedule_episode(compilation: Compilation) -> tuple[dict, list[Clip]]:
@@ -78,15 +111,21 @@ def schedule_episode(compilation: Compilation) -> tuple[dict, list[Clip]]:
     positions: dict[str, dict] = {}
     decoded: dict[tuple[Path, str | None], _DecodedAudio] = {}
     errors = []
+    rooms = compilation.plan.get("rooms", {})
     for scene in compilation.plan["scenes"]:
+        environment = scene["environment"]
         for event in scene["events"]:
+            kind = event["type"]
             entry = {
                 "id": event["id"],
-                "type": event["type"],
+                "type": kind,
                 "scene_id": scene["id"],
                 "source": event["source"],
             }
-            if event["type"] == "pause":
+            if kind == "environment":
+                environment = event["environment"]
+                start = end = cursor
+            elif kind == "pause":
                 start = cursor
                 end = start + event["duration_ms"] * FRAMES_PER_MS
                 cursor = end
@@ -103,9 +142,12 @@ def schedule_episode(compilation: Compilation) -> tuple[dict, list[Clip]]:
                     if media is None:
                         raise PreviewError(event["take_issue"])
                     path = (compilation.project_root / media).resolve()
-                    clip, checksum = _clip_for_event(event, path, start, decoded)
                     if start < 0:
                         raise PreviewError(f"anchor starts before frame zero ({start})")
+                    clip, checksum = _clip_for_event(event, path, start, decoded)
+                    if environment in rooms and event.get("reverb", True):
+                        clip, entry["room"] = _apply_room(compilation.project_root, clip, rooms[environment], decoded)
+                        entry["tail_end_frame"] = clip.rendered_end
                 except (PreviewError, sf.SoundFileError, OSError, ValueError) as exc:
                     source = event["source"]
                     script = compilation.project_root / source["path"]
@@ -126,17 +168,21 @@ def schedule_episode(compilation: Compilation) -> tuple[dict, list[Clip]]:
                     entry["loop"] = True
                 if anchor:
                     entry["anchor"] = anchor
+                if clip.pan is not None:
+                    entry["pan"] = event["pan"]
                 if take:
                     entry["character"] = event["character"]
                     entry["take"] = take
+                if kind == "recording":
+                    entry["transcript"] = event["transcript"]
 
-            entry.update(start_frame=start, end_frame=end, cursor_after_frame=cursor)
+            entry.update(environment=environment, start_frame=start, end_frame=end, cursor_after_frame=cursor)
             events.append(entry)
             positions[event["id"]] = entry
 
     if errors:
         raise PreviewError("\n".join(errors))
-    total_frames = max(cursor, max((clip.end for clip in clips), default=0))
+    total_frames = max(cursor, max((clip.rendered_end for clip in clips), default=0))
     timeline = {
         "schema_version": 1,
         "episode": compilation.plan["episode"],

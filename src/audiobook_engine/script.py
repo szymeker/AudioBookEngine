@@ -17,6 +17,7 @@ ProductionMode = Literal["manual", "hybrid", "automatic"]
 VoiceSettings = dict[str, bool | int | float | str]
 ClipMode = Literal["sequential", "overlay"]
 MediaTrack = Literal["effects", "signatures", "ambience", "music"]
+PanPosition = Annotated[float, Field(ge=-1, le=1)]
 
 
 class StrictModel(BaseModel):
@@ -49,6 +50,11 @@ class Anchor(StrictModel):
     offset_ms: int = 0
 
 
+class PanMovement(StrictModel):
+    start: PanPosition
+    end: PanPosition
+
+
 class ClipEvent(EventBase):
     delay_ms: Milliseconds = 0
     pause_after_ms: Milliseconds = 0
@@ -57,16 +63,26 @@ class ClipEvent(EventBase):
     anchor: Anchor | None = None
     fade_in_ms: Milliseconds = 0
     fade_out_ms: Milliseconds = 0
+    reverb: bool = True
+    pan: PanPosition | PanMovement | None = None
 
 
-class Dialogue(ClipEvent):
-    type: Literal["dialogue"]
+class Performance(ClipEvent):
     character: Identifier
+
+
+class Dialogue(Performance):
+    type: Literal["dialogue"]
     emotion: Identifier
     text: NonBlank
     required_recording: bool = False
     voice_settings: VoiceSettings = Field(default_factory=dict)
     context: dict[str, str] = Field(default_factory=dict)
+
+
+class Recording(Performance):
+    type: Literal["recording"]
+    transcript: NonBlank
 
 
 class MediaEvent(ClipEvent):
@@ -96,7 +112,15 @@ class Pause(EventBase):
     duration_ms: PositiveMilliseconds
 
 
-Event = Annotated[Dialogue | Effect | Ambience | Music | Pause, Field(discriminator="type")]
+class EnvironmentChange(EventBase):
+    type: Literal["environment"]
+    environment: Identifier
+
+
+Event = Annotated[
+    Dialogue | Recording | Effect | Ambience | Music | Pause | EnvironmentChange,
+    Field(discriminator="type"),
+]
 
 
 class Scene(StrictModel):
@@ -177,6 +201,11 @@ class Asset(StrictModel):
     path: FilePath
 
 
+class Room(StrictModel):
+    impulse_response: Identifier
+    wet_gain_db: float = 0
+
+
 class ProjectSettings(StrictModel):
     schema_version: Version1
     episodes: dict[Identifier, FilePath]
@@ -187,3 +216,4 @@ class ProjectSettings(StrictModel):
     emotions: dict[Identifier, Emotion] = Field(default_factory=dict)
     assets: dict[Identifier, Asset] = Field(default_factory=dict)
     environments: list[Identifier] = Field(default_factory=lambda: ["studio"])
+    rooms: dict[Identifier, Room] = Field(default_factory=dict)

@@ -94,10 +94,10 @@ The [runnable synthetic prologue](README.md#try-the-synthetic-prologue) also pas
 
 ## 08 Episode acoustics
 
-- [ ] **08.1** Add room changes and convolution with preserved tails. Compare the same dry knocks and gain across both bathroom profiles.
-- [ ] **08.2** Support recorded cues with transcripts. Verify both sung lines use Tata’s approved performance and preserve the dry source.
-- [ ] **08.3** Add stereo movement and verify the screw rolls toward the sofa.
-- [ ] **08.4** Review S01E01 against the [pilot criteria](IMPLEMENTATION_PLAN.md#6-production-acceptance-tests). Check four voices, 8–10 minutes, long then short opening knocks, the short–long–short experiment and the prediction pause. Log the decision.
+- [x] **08.1** Add room changes and convolution with preserved tails. Verified that both artificial bathroom profiles use the same dry knock hash, onset spacing and gain.
+- [x] **08.2** Support recorded cues with transcripts. Verified that both synthetic verses use Tata’s single approved test take and that room edits preserve the dry WAV and approval.
+- [x] **08.3** Add stereo movement. Verified that the artificial screw starts on the left and rolls toward the sofa on the right.
+- [ ] **08.4 Blocked** The [synthetic S01E01](README.md#try-the-synthetic-s01e01) exercises the four voices, opening pair, short–long–short experiment and prediction pause. Repeat the [pilot review](IMPLEMENTATION_PLAN.md#6-production-acceptance-tests) with the approved script and production recordings.
 
 ## 09 Release
 
@@ -141,4 +141,5 @@ Record the build ID and listening outcome when each pilot is reviewed. Add a row
 | --- | --- | --- | --- | --- |
 | Trailer | — | — | Listening decision pending | Awaiting the recordings in the [trailer cue inventory](#trailer-cue-inventory). |
 | Prologue | — | — | Listening decision pending | Awaiting the approved script and production recordings. |
-| S01E01 | — | — | Pending | — |
+| S01E01 synthetic | `f623cb9e3ee5` (master SHA-256 prefix) | 8:26.829 | Passed technical checks | Four speakers, a silent 3-second prediction pause, and matching opening and experiment renders for both room profiles. The empty room had 26.3 dB more energy after the dry knocks ended. The screw moved left to right, and the five stems summed exactly to the pre-master. |
+| S01E01 production | — | — | Listening decision pending | Awaiting the approved script and production recordings. |

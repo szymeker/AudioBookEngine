@@ -26,20 +26,20 @@ class Clip:
     track: str
     fade_in: int
     fade_out: int
+    pan: tuple[float, float] | None = None
+    wet_samples: np.ndarray | None = None
 
     @property
     def end(self) -> int:
         return self.start + self.frames
 
+    @property
+    def rendered_end(self) -> int:
+        return self.start + len(self.wet_samples) if self.wet_samples is not None else self.end
 
-def _add_clip(block: np.ndarray, start: int, end: int, clip: Clip) -> None:
-    first = max(start, clip.start)
-    last = min(end, clip.end)
-    if first >= last:
-        return
 
-    offset = first - clip.start
-    stop = last - clip.start
+def dry_samples(clip: Clip, offset: int, stop: int) -> np.ndarray:
+    """Apply source gain, fades and stereo balance over a slice of the dry cue."""
     if stop <= len(clip.samples):
         samples = clip.samples[offset:stop]
     else:
@@ -52,7 +52,22 @@ def _add_clip(block: np.ndarray, start: int, end: int, clip: Clip) -> None:
         size = stop - max(offset, clip.frames - clip.fade_out)
         ramp = np.arange(clip.frames - stop + size - 1, clip.frames - stop - 1, -1)
         scaled[-size:] *= (ramp / (clip.fade_out - 1))[:, None]
-    block[first - start:last - start] += scaled
+    if clip.pan is not None:
+        first_pan, final_pan = clip.pan
+        pan = first_pan + (final_pan - first_pan) * np.arange(offset, stop) / max(1, clip.frames - 1)
+        scaled = scaled * np.column_stack((1 - np.maximum(0, pan), 1 + np.minimum(0, pan)))
+    return scaled
+
+
+def _add_clip(block: np.ndarray, start: int, end: int, clip: Clip) -> None:
+    first = max(start, clip.start)
+    last = min(end, clip.end)
+    if first < last:
+        block[first - start:last - start] += dry_samples(clip, first - clip.start, last - clip.start)
+    if clip.wet_samples is not None:
+        last = min(end, clip.rendered_end)
+        if first < last:
+            block[first - start:last - start] += clip.wet_samples[first - clip.start:last - clip.start]
 
 
 def _ducking_gain(start: int, end: int, speech: list[Clip], settings: dict) -> np.ndarray:
