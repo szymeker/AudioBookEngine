@@ -71,6 +71,24 @@ def render(context: typer.Context, episode: str) -> None:
 
 
 @app.command()
+def build(context: typer.Context, episode: str) -> None:
+    """Build a mastered WAV, MP3 listening copy and quality report from local media."""
+    from audiobook_engine.build import BuildError, build_episode
+    from audiobook_engine.preview import PreviewError
+
+    try:
+        result = build_episode(episode, context.obj)
+    except (ProjectError, ScriptError, PreviewError, BuildError, OSError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+
+    for path in result.outputs:
+        typer.echo(f"Wrote {path}")
+    for warning in result.warnings:
+        typer.echo(f"Warning: {warning}", err=True)
+
+
+@app.command()
 def import_markdown(
     context: typer.Context,
     episode: str,

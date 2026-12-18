@@ -72,11 +72,23 @@ class Scene(StrictModel):
     directions: list[Direction] = Field(default_factory=list)
 
 
+class DurationTarget(StrictModel):
+    min_ms: PositiveMilliseconds
+    max_ms: PositiveMilliseconds
+
+    @model_validator(mode="after")
+    def check_range(self) -> "DurationTarget":
+        if self.max_ms < self.min_ms:
+            raise ValueError("max_ms must be at or above min_ms")
+        return self
+
+
 class Production(StrictModel):
     schema_version: Version1
     episode: Identifier
     title: NonBlank
     language: Identifier
+    duration_target: DurationTarget | None = None
     scenes: Annotated[list[Scene], Field(min_length=1)]
 
 

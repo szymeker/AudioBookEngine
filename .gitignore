@@ -3,3 +3,4 @@
 __pycache__/
 .pytest_cache/
 /docs/examples/output/
+/fixtures/Funiu_TRAILER_AudiobookEngine_v1/episodes/TRAILER/output/build/

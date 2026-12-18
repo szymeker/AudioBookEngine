@@ -102,3 +102,4 @@ scenes:
       - line: 25
         end_line: 25
         text: 'Reżyseria: Szelest papieru uginającego się pod ciężarem owocu.'
+duration_target: {min_ms: 35000, max_ms: 45000}

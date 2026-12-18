@@ -1,6 +1,6 @@
 # AudiobookEngine task tracker
 
-**First milestone complete** — The [demo](docs/examples/production.yaml) renders a 6.5-second mix offline. Continue with **04.1** for the trailer.
+The [demo](docs/examples/production.yaml) renders a 6.5-second mix offline. The trailer build is ready for local recordings.
 
 Use this checklist for progress and the [implementation plan](IMPLEMENTATION_PLAN.md) for design details. Mark a task `[x]` once verified. For work in progress, add **Active** or **Blocked** beside its ID and note the next action. A step is complete when all its tasks are checked. Record listening decisions in the [pilot log](#pilot-log).
 
@@ -44,10 +44,29 @@ Estimated effort is **16–28 engineering days**, excluding recording, approvals
 
 ## 04 Trailer
 
-- [ ] **04.1** Inventory the approved script, four voices, Biuro signature, two knock recordings and paper rustle. List missing files by cue.
-- [ ] **04.2** Add local `build`, basic mastering, MP3 preview and a quality report. Verify a missing cue stops export without triggering synthesis.
-- [ ] **04.3** Check the 35–45 second runtime, 96,000-frame opening, thinking pause and four speakers. Listen to the contrast between the knocks and log the decision.
-- [ ] **04.4** Compare actual trailer effort with the estimate and update remaining estimates if needed.
+- [x] **04.1** Inventory the script, four voices, Biuro signature, two knock recordings and paper rustle. See the cue inventory below.
+- [x] **04.2** Add local `build`, basic mastering, MP3 preview and a quality report. Verified that a missing cue stops export before launching any external process and preserves the previous build.
+- [ ] **04.3 Blocked** The 40-second test build verified the 96,000-frame opening, 96,000 frames of thinking silence and all four speaker IDs. Repeat the checks with the production recordings, listen for matching knock spacing and a longer decay on `FX002` than `FX003`, and log the listening decision.
+- [ ] **04.4 Active** Implementation and synthetic verification took less than one working day against the 1–2 day estimate for the step. Keep the remaining estimates until the first trailer build with production recordings has been reviewed.
+
+### Trailer cue inventory
+
+The [working script](fixtures/Funiu_TRAILER_AudiobookEngine_v1/episodes/TRAILER/source.md) and [production YAML](fixtures/Funiu_TRAILER_AudiobookEngine_v1/episodes/TRAILER/production.yaml) compile successfully. Script approval status is unverified. The paper rustle path is a proposed name. The opening signature must be exactly two seconds after conversion to 48 kHz.
+
+| Cue | Required recording | Path from project root | Status |
+| --- | --- | --- | --- |
+| `FX001` | Biuro signature | `assets/sfx/01_Biuro.wav` | Missing |
+| `FX002` | Three knocks with a long decay | `assets/sfx/S01E01_Stolek_B_dlugi.wav` | Missing |
+| `F001` | Funia, bathroom question | `episodes/TRAILER/overrides/F001.wav` | Missing |
+| `FX003` | The same three knocks with a short decay | `assets/sfx/S01E01_Stolek_A_krotki.wav` | Missing |
+| `J001` | Julka, bathroom reaction | `episodes/TRAILER/overrides/J001.wav` | Missing |
+| `L001` | Leon, measurement | `episodes/TRAILER/overrides/L001.wav` | Missing |
+| `F002` | Funia, bridge for the strawberry | `episodes/TRAILER/overrides/F002.wav` | Missing |
+| `FX004` | Paper rustle | `assets/sfx/TRAILER_Papier_truskawka.wav` | Missing |
+| `FI001` | Fioletka, hammock | `episodes/TRAILER/overrides/FI001.wav` | Missing |
+| `F003` | Funia, closing invitation | `episodes/TRAILER/overrides/F003.wav` | Missing |
+
+`P001` is the scripted two-second thinking pause and needs no recording.
 
 ## 05 Take management
 
@@ -118,6 +137,6 @@ Record the build ID and listening outcome when each pilot is reviewed. Add a row
 
 | Pilot | Build ID | Duration | Decision | Issues or follow-up task |
 | --- | --- | --- | --- | --- |
-| Trailer | — | — | Pending | — |
+| Trailer | — | — | Listening decision pending | Awaiting the recordings in the [trailer cue inventory](#trailer-cue-inventory). |
 | Prologue | — | — | Pending | — |
 | S01E01 | — | — | Pending | — |

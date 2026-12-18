@@ -67,6 +67,23 @@ For your own episode, put each dialogue take at `overrides/<event-id>.wav` in th
 
 `output/timeline.json` lists the start frame, exclusive end frame and cursor position after each event. It also records the total frame count and the WAV's SHA-256 hash. An overlay starts at the current cursor plus its delay, and any tail extending beyond the final event is included in the WAV.
 
+## Build a listening copy
+
+```bash
+./audiobook --project /path/to/workspace build TRAILER
+```
+
+`build` validates the script and checks all local cues before invoking FFmpeg. It uses only local media. A missing or invalid cue stops the build and identifies the event and source line. A failed build preserves the previous listening copy.
+
+Successful builds write four files under the episode's `output/build/` directory.
+
+- `master.wav` is a stereo 48 kHz, 24-bit WAV. The build applies a single gain adjustment to approach −16 LUFS integrated while reserving headroom for MP3 encoding.
+- `preview.mp3` is a 192 kb/s stereo listening copy.
+- `timeline.json` gives the frame positions of the cues and identifies the master WAV by its SHA-256 hash.
+- `qc-report.json` records runtime, dialogue cues by speaker, loudness and true peak for each output, and any warnings. The build rejects format errors, duration mismatches between the mix and exports, and true peaks at or above 0 dBTP. It reports deviations from the −16 LUFS and −1 dBTP listening targets for review.
+
+Set an optional script-level `duration_target` with `min_ms` and `max_ms` to flag runtime deviations in the report. The trailer uses 35–45 seconds. The [trailer checklist](TASKS.md#04-trailer) lists the expected asset paths and the listening checks. Copy the [trailer project](fixtures/Funiu_TRAILER_AudiobookEngine_v1) to your production workspace before adding recordings.
+
 ## Run tests
 
-After installation, run the tests from the engine directory with `uv run --locked --no-sync pytest`. Pytest disables Python network sockets by default. Tests use temporary workspaces, synthetic audio and stand-in media tools for the environment checks.
+After installation, run the tests from the engine directory with `uv run --locked --no-sync pytest`. Pytest disables Python network sockets by default. Tests use temporary workspaces and synthetic audio. Set up FFmpeg on `PATH` to include the WAV and MP3 build integration test.

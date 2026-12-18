@@ -1,8 +1,6 @@
 """Schedule local media and render an unmastered episode preview."""
 
-import fcntl
 import json
-import os
 from dataclasses import dataclass
 from hashlib import file_digest
 from math import gcd
@@ -14,6 +12,7 @@ import soundfile as sf
 from scipy.signal import resample_poly
 
 from audiobook_engine.compiler import Compilation, compile_episode
+from audiobook_engine.output import publish_outputs
 
 SAMPLE_RATE = 48_000
 CHANNELS = 2
@@ -75,7 +74,8 @@ def _clip_for_event(
     return _Clip(start, samples, gain)
 
 
-def _schedule(compilation: Compilation) -> tuple[dict, list[_Clip]]:
+def schedule_episode(compilation: Compilation) -> tuple[dict, list[_Clip]]:
+    """Resolve and decode the local cues before writing any audio outputs."""
     cursor = 0
     events = []
     clips = []
@@ -133,7 +133,7 @@ def _schedule(compilation: Compilation) -> tuple[dict, list[_Clip]]:
     return timeline, clips
 
 
-def _write_wav(path: Path, clips: list[_Clip], total_frames: int) -> None:
+def write_mix(path: Path, clips: list[_Clip], total_frames: int) -> None:
     # WAV stores the RIFF size in a 32-bit field, including the 36-byte header after the size field.
     if total_frames * BYTES_PER_FRAME + 36 >= 2**32:
         raise PreviewError("preview exceeds the size limit for a 24-bit WAV")
@@ -155,35 +155,21 @@ def _write_wav(path: Path, clips: list[_Clip], total_frames: int) -> None:
             wav.write(mix)
 
 
-def _publish(staged: Path, wav_path: Path, timeline_path: Path) -> None:
-    # Lock the output directory so concurrent renders publish complete pairs in order.
-    directory = os.open(wav_path.parent, os.O_RDONLY)
-    try:
-        fcntl.flock(directory, fcntl.LOCK_EX)
-        for destination in (wav_path, timeline_path):
-            if destination.is_dir():
-                raise IsADirectoryError(f"Preview output is a directory: {destination}")
-        previous_wav = staged / "previous.wav"
-        had_preview = wav_path.exists() or wav_path.is_symlink()
-        if had_preview:
-            os.link(wav_path, previous_wav, follow_symlinks=False)
-        (staged / wav_path.name).replace(wav_path)
-        try:
-            (staged / timeline_path.name).replace(timeline_path)
-        except OSError:
-            if had_preview:
-                previous_wav.replace(wav_path)
-            else:
-                wav_path.unlink()
-            raise
-    finally:
-        os.close(directory)
+def write_timeline(path: Path, timeline: dict, wav_path: Path) -> str:
+    """Write the frame timeline and return the hash of its corresponding WAV."""
+    with wav_path.open("rb") as wav:
+        checksum = file_digest(wav, "sha256").hexdigest()
+    data = {**timeline, "wav_sha256": checksum}
+    path.write_text(
+        json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8"
+    )
+    return checksum
 
 
 def render_episode(episode: str, project: str | Path | None = None) -> tuple[Path, Path]:
     """Compile the current episode and write its local WAV and timeline."""
     compilation = compile_episode(episode, project)
-    timeline, clips = _schedule(compilation)
+    timeline, clips = schedule_episode(compilation)
     output = compilation.output_dir
     output.mkdir(parents=True, exist_ok=True)
     wav_path = output / "preview.wav"
@@ -192,14 +178,9 @@ def render_episode(episode: str, project: str | Path | None = None) -> tuple[Pat
         staged = Path(directory)
         staged_wav = staged / wav_path.name
         try:
-            _write_wav(staged_wav, clips, timeline["total_frames"])
+            write_mix(staged_wav, clips, timeline["total_frames"])
         except sf.SoundFileError as exc:
             raise PreviewError(f"Could not write {wav_path}: {exc}") from exc
-        with staged_wav.open("rb") as wav:
-            timeline["wav_sha256"] = file_digest(wav, "sha256").hexdigest()
-        (staged / timeline_path.name).write_text(
-            json.dumps(timeline, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
-            encoding="utf-8",
-        )
-        _publish(staged, wav_path, timeline_path)
+        write_timeline(staged / timeline_path.name, timeline, staged_wav)
+        publish_outputs(staged, wav_path, timeline_path)
     return wav_path, timeline_path

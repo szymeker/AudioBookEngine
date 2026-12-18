@@ -3,6 +3,10 @@
   "episode": "TRAILER",
   "title": "Zwiastun „Funiu, a dlaczego?”",
   "language": "pl",
+  "duration_target": {
+    "min_ms": 35000,
+    "max_ms": 45000
+  },
   "scenes": [
     {
       "id": "trailer",
@@ -290,7 +294,7 @@
   "production_schema_version": 1,
   "input_hashes": {
     "project.yaml": "7228e5b37c18dfa318aebfab7c70467871a8c985ec332fd8aaf2d348eae2dd94",
-    "episodes/TRAILER/production.yaml": "5329bbf4b849c0599dfccc1795ca09401dd338de75fd67b54cac58df89dd84a9",
+    "episodes/TRAILER/production.yaml": "f8a9085634be7013b418146781b47ce03083803c47efac79783f73bc55580ec6",
     "episodes/TRAILER/source.md": "c4d17c4d48b6bed65af3efa34844ac0aaa1499391d4f35fdbd3b747ed9ddc759"
   },
   "missing_takes": [
