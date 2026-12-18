@@ -170,39 +170,45 @@ def check_budget(
         )
 
 
+def validate_synthesis(estimate: Estimate, max_credits: int, *, line_id: str | None = None) -> None:
+    errors = [
+        f"{item.line.id}: {item.issue}"
+        for item in estimate.resolutions if item.status in ("blocked", "unconfigured")
+    ]
+    if errors:
+        raise TakeError("\n".join(errors))
+    if not estimate.jobs:
+        if line_id is not None:
+            raise TakeError(estimate.diagnostics[-1] if estimate.diagnostics else f"{line_id}: no retake is available.")
+        return
+    if estimate.synthesis["provider"] != "elevenlabs":
+        raise TakeError("Set synthesis.provider to elevenlabs for paid generation.")
+    check_budget(
+        credits=estimate.credits, remaining=estimate.remaining, unresolved=estimate.unresolved,
+        max_credits=max_credits,
+    )
+    if estimate.variant_limit is None:
+        raise TakeError("Configure max_variants_per_line before spending.")
+    if any(job.variants > estimate.variant_limit for job in estimate.jobs):
+        raise TakeError(f"Requested variants exceed the limit of {estimate.variant_limit} per line.")
+
+
 def run_paid_synthesis(
     compilation: Compilation, *, max_credits: int, character: str | None = None,
     line_id: str | None = None, variants: int = 1, report: Callable[[Estimate], None] | None = None,
+    authorize: Callable[[Estimate], None] | None = None,
 ) -> PaidGeneration:
     root = compilation.project_root
     with paid_run(root):
         with TakeSession.open(compilation) as session:
             estimate = _estimate(session, compilation.plan, character=character, line_id=line_id, variants=variants)
-            errors = [
-                f"{item.line.id}: {item.issue}"
-                for item in estimate.resolutions if item.status in ("blocked", "unconfigured")
-            ]
-            if errors:
-                raise TakeError("\n".join(errors))
-            if line_id is not None and not estimate.jobs:
-                line = estimate.resolutions[0].line
-                if session.mode == "manual" or line.required_recording:
-                    raise TakeError(f"{line_id}: this cue requires a local recording.")
-                raise TakeError(f"{line_id}: no voice is configured for synthesis.")
+            if authorize:
+                authorize(estimate)
+            validate_synthesis(estimate, max_credits, line_id=line_id)
             if not estimate.jobs:
                 if report:
                     report(estimate)
                 return PaidGeneration((), 0)
-            if session.synthesis["provider"] != "elevenlabs":
-                raise TakeError("Set synthesis.provider to elevenlabs for paid generation.")
-            check_budget(
-                credits=estimate.credits, remaining=estimate.remaining, unresolved=estimate.unresolved,
-                max_credits=max_credits,
-            )
-            if estimate.variant_limit is None:
-                raise TakeError("Configure max_variants_per_line before spending.")
-            if any(job.variants > estimate.variant_limit for job in estimate.jobs):
-                raise TakeError(f"Requested variants exceed the limit of {estimate.variant_limit} per line.")
             prepared = [(job, AudioSubmission.for_speech(job.line.request)) for job in estimate.jobs]
             provider = ElevenLabsProvider()
             reservations = []

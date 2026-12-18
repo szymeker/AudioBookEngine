@@ -99,7 +99,7 @@ class TakeSession:
         with TakeLibrary.open(compilation.project_root) as library:
             yield cls(compilation, library)
 
-    def _line(self, line_id: str) -> Line:
+    def line(self, line_id: str) -> Line:
         try:
             return self.lines[line_id]
         except KeyError as exc:
@@ -116,7 +116,7 @@ class TakeSession:
         )
 
     def resolve(self, line_id: str) -> Resolution:
-        line = self._line(line_id)
+        line = self.line(line_id)
         state = self.library.state(line.episode, line.id)
         warnings: list[str] = []
         try:
@@ -149,7 +149,7 @@ class TakeSession:
         if state.approved_at:
             if selected is None or not line.compatible(selected):
                 raise TakeError("stale approval after dialogue or voice settings changed; unlock the line to review it")
-            if has_override and applicable:
+            if has_override and applicable and not state.prefer_selected:
                 if selected.origin == "override":
                     if sha256(self._read_override(line)).hexdigest() != selected.sha256:
                         raise TakeError(
@@ -160,6 +160,9 @@ class TakeSession:
             self.library.verify(selected)
             return selected
 
+        if state.prefer_selected and selected and line.compatible(selected):
+            self.library.verify(selected)
+            return selected
         if has_override and applicable:
             return self._snapshot_override(line, state, warnings)
         if selected:
@@ -201,12 +204,12 @@ class TakeSession:
         return take
 
     def candidates(self, line_id: str) -> tuple[Take, ...]:
-        line = self._line(line_id)
+        line = self.line(line_id)
         state = self.library.state(line.episode, line.id)
         return self.library.candidates(line.episode, line.id, line.synthesis_fingerprint, state.selected_id)
 
-    def select(self, line_id: str, take_id: int) -> Resolution:
-        line = self._line(line_id)
+    def select(self, line_id: str, take_id: int, *, prefer_selected: bool = False) -> Resolution:
+        line = self.line(line_id)
         state = self.library.state(line.episode, line.id)
         if state.approved_at:
             raise TakeError(f"{line_id}: take {state.selected_id} is approved; unlock the line before selecting a take.")
@@ -214,7 +217,7 @@ class TakeSession:
         if take is None or not line.compatible(take):
             raise TakeError(f"{line_id}: take {take_id} is unavailable or incompatible with this dialogue.")
         self.library.verify(take)
-        self.library.select(line.episode, line.id, take_id)
+        self.library.select(line.episode, line.id, take_id, prefer_selected=prefer_selected or take.label is not None)
         return self.resolve(line_id)
 
     def approve(self, *line_ids: str) -> tuple[Take, ...]:
@@ -223,14 +226,14 @@ class TakeSession:
             result = self.resolve(line_id)
             if result.take is None:
                 raise TakeError(f"{line_id}: {result.issue}")
-            approvals.append((result.line, result.take, result.state.approved_at))
-        for line, take, approved_at in approvals:
-            if not approved_at:
-                self.library.select(line.episode, line.id, take.id, approve=True)
+            approvals.append((result.line, result.take, result.state))
+        for line, take, state in approvals:
+            if not state.approved_at:
+                self.library.select(line.episode, line.id, take.id, approve=True, prefer_selected=state.prefer_selected)
         return tuple(take for _, take, _ in approvals)
 
     def unlock(self, line_id: str) -> None:
-        line = self._line(line_id)
+        line = self.line(line_id)
         self.library.unlock(line.episode, line.id)
 
     def _check_provider(self, provider: FakeProvider) -> None:
@@ -267,7 +270,7 @@ class TakeSession:
 
     def retake(self, line_id: str, variants: int, provider: FakeProvider) -> Generation:
         self._check_provider(provider)
-        line = self._line(line_id)
+        line = self.line(line_id)
         if line.required_recording:
             raise TakeError(f"{line_id}: this cue requires a local recording.")
         if variants < 1:

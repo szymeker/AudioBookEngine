@@ -248,12 +248,15 @@ def test_v1_take_library_migrates_without_changing_existing_take_ids(workspace):
     before = records(workspace, "SELECT selected_id, approved_at FROM line_state WHERE line_id = 'F001'")
     with sqlite3.connect(workspace / ".audiobook" / "state.sqlite3") as database:
         database.execute("DROP TABLE synthesis_spend")
+        database.execute("DROP TABLE studio_synthesis")
+        database.execute("ALTER TABLE takes DROP COLUMN label")
+        database.execute("ALTER TABLE line_state DROP COLUMN prefer_selected")
         database.execute("PRAGMA user_version = 1")
     estimate = run(workspace, "estimate", "DEMO")
     assert estimate.exit_code == 0, estimate.output
     assert "Local recordings (2)" in estimate.output
     assert records(workspace, "SELECT selected_id, approved_at FROM line_state WHERE line_id = 'F001'") == before
-    assert records(workspace, "PRAGMA user_version") == [(2,)]
+    assert records(workspace, "PRAGMA user_version") == [(3,)]
 
 
 def test_stale_budget_or_script_stops_paid_submissions(workspace, service):

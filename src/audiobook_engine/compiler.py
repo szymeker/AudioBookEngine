@@ -224,7 +224,17 @@ def compile_script(episode: str, project: str | Path | None = None) -> Compilati
             raise ScriptError(f"{document.location('source_sha256')}: Markdown source hash does not match")
     else:
         source = InputFile.read(workspace.source) if workspace.source.exists() else None
-    _check_references(workspace.settings, document, script, source)
+    return compile_production(workspace.manifest, workspace.settings, document, script, source)
+
+
+def compile_production(
+    manifest: YamlInput, settings: ProjectSettings, document: YamlInput, script: Production,
+    source: InputFile | None,
+) -> Compilation:
+    """Compile a snapshot of the authoring files already read by the caller."""
+    project = Project(manifest.file.path, manifest.value)
+    workspace = _Workspace(project, manifest, settings, document.file.path.parent)
+    _check_references(settings, document, script, source)
 
     plan = script.model_dump(mode="json", exclude_none=True)
     plan["schema_version"] = _PLAN_VERSION
@@ -234,7 +244,7 @@ def compile_script(episode: str, project: str | Path | None = None) -> Compilati
         inputs.append(source)
     plan["input_hashes"] = {workspace.relative(file.path): file.sha256 for file in inputs}
     plan["mode"] = script.mode or workspace.settings.mode
-    plan["title"] = workspace.settings.episode_titles.get(episode, script.title)
+    plan["title"] = workspace.settings.episode_titles.get(script.episode, script.title)
     if workspace.settings.synthesis:
         plan["synthesis"] = workspace.settings.synthesis.model_dump(mode="json")
     if workspace.settings.sound_effect_rates:
@@ -292,7 +302,10 @@ def compile_script(episode: str, project: str | Path | None = None) -> Compilati
     rooms = {}
     for name, room in workspace.settings.rooms.items():
         if name in environments:
-            asset = workspace.settings.assets[room.impulse_response]
+            asset = settings.assets.get(room.impulse_response)
+            if asset is None or asset.path is None:
+                location = manifest.location("rooms", name, "impulse_response")
+                raise ScriptError(f"{location}: a room impulse response requires a local asset path")
             location = workspace.manifest.location("assets", room.impulse_response, "path")
             path = _resolve_path(workspace.project, asset.path, location)
             rooms[name] = {**room.model_dump(), "impulse_response_path": workspace.relative(path)}

@@ -126,9 +126,9 @@ See the [backend review](docs/backend-review.md) for the engine entry points, ve
 
 ### 10c Audio and takes · 2–3 days
 
-- [ ] **10c.1** Import voices, music and effects. Compare performances alone and in context, select a take and lock it.
-- [ ] **10c.2** Link waveform seeking to script lines in both directions. Adjust gain, delays, overlays and fades.
-- [ ] **10c.3** Show estimated cost and remaining budget before explicit Generate or Retake actions. Test rejected overspend and duplicate clicks with a fake provider.
+- [x] **10c.1** Import voices, music and effects. Compare performances alone and in context, select a take and lock it.
+- [x] **10c.2** Link waveform seeking to script lines in both directions. Adjust gain, delays, overlays and fades.
+- [x] **10c.3** Show estimated cost and remaining budget before explicit Generate or Retake actions. Test rejected overspend and duplicate clicks with a fake provider.
 
 ### 10d Build and release · 1–2 days
 

@@ -1,7 +1,9 @@
 """SQLite metadata and an immutable, checksum-addressed WAV store."""
 
 import os
+import re
 import sqlite3
+import stat
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from hashlib import file_digest, sha256
@@ -13,6 +15,7 @@ import soundfile as sf
 
 from audiobook_engine.audio import AudioError, read_samples
 from audiobook_engine.spend import SPEND_SCHEMA, SpendLedger
+from audiobook_engine.studio.job_store import CREATE_JOBS, StudioJobs
 
 
 class TakeError(Exception):
@@ -28,9 +31,12 @@ class Take:
     fingerprint: str
     sha256: str
     request_json: str | None
+    label: str | None = None
 
     @property
     def path(self) -> Path:
+        if not re.fullmatch(r"[a-f0-9]{64}", self.sha256):
+            raise TakeError(f"Corrupt take {self.id}: invalid checksum.")
         return Path(".audiobook", "takes", f"{self.sha256}.wav")
 
     def media(self) -> dict:
@@ -45,6 +51,7 @@ class LineState:
     selected_id: int | None = None
     approved_at: str | None = None
     override_id: int | None = None
+    prefer_selected: bool = False
 
 
 _SCHEMA = (
@@ -77,6 +84,7 @@ class TakeLibrary:
         self.root = root
         self._db = database
         self.spend = SpendLedger(database)
+        self.studio_jobs = StudioJobs(database)
 
     @classmethod
     @contextmanager
@@ -96,8 +104,12 @@ class TakeLibrary:
                 if version in (0, 1):
                     for statement in SPEND_SCHEMA:
                         database.execute(statement)
-                    database.execute("PRAGMA user_version = 2")
-                elif version != 2:
+                if version in (0, 1, 2):
+                    database.execute("ALTER TABLE takes ADD COLUMN label TEXT")
+                    database.execute("ALTER TABLE line_state ADD COLUMN prefer_selected INTEGER NOT NULL DEFAULT 0")
+                    database.execute(CREATE_JOBS)
+                    database.execute("PRAGMA user_version = 3")
+                elif version != 3:
                     raise TakeError(f"Unsupported take library version {version} in {path}.")
                 yield cls(root, database)
         except sqlite3.Error as exc:
@@ -118,7 +130,7 @@ class TakeLibrary:
 
     def override(self, episode: str, line_id: str, checksum: str) -> Take | None:
         return self._find(
-            "origin = 'override' AND episode = ? AND line_id = ? AND sha256 = ?",
+            "origin = 'override' AND episode = ? AND line_id = ? AND sha256 = ? AND label IS NULL",
             (episode, line_id, checksum),
         )
 
@@ -144,18 +156,22 @@ class TakeLibrary:
 
     def state(self, episode: str, line_id: str) -> LineState:
         row = self._db.execute(
-            "SELECT selected_id, approved_at, override_id FROM line_state WHERE episode = ? AND line_id = ?",
+            """SELECT selected_id, approved_at, override_id, prefer_selected
+            FROM line_state WHERE episode = ? AND line_id = ?""",
             (episode, line_id),
         ).fetchone()
         return LineState(*row) if row is not None else LineState()
 
-    def select(self, episode: str, line_id: str, take_id: int, *, approve: bool = False) -> None:
+    def select(
+        self, episode: str, line_id: str, take_id: int, *, approve: bool = False, prefer_selected: bool = False,
+    ) -> None:
         self._db.execute(
-            """INSERT INTO line_state (episode, line_id, selected_id, approved_at)
-            VALUES (?, ?, ?, CASE WHEN ? THEN CURRENT_TIMESTAMP END)
+            """INSERT INTO line_state (episode, line_id, selected_id, approved_at, prefer_selected)
+            VALUES (?, ?, ?, CASE WHEN ? THEN CURRENT_TIMESTAMP END, ?)
             ON CONFLICT (episode, line_id) DO UPDATE SET
-                selected_id = excluded.selected_id, approved_at = excluded.approved_at""",
-            (episode, line_id, take_id, approve),
+                selected_id = excluded.selected_id, approved_at = excluded.approved_at,
+                prefer_selected = excluded.prefer_selected""",
+            (episode, line_id, take_id, approve, prefer_selected),
         )
 
     def unlock(self, episode: str, line_id: str) -> None:
@@ -174,8 +190,9 @@ class TakeLibrary:
     def verify(self, take: Take) -> None:
         path = self.root / take.path
         try:
-            with path.open("rb") as audio:
-                if file_digest(audio, "sha256").hexdigest() == take.sha256:
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, "rb") as audio:
+                if stat.S_ISREG(os.fstat(fd).st_mode) and file_digest(audio, "sha256").hexdigest() == take.sha256:
                     return
         except OSError as exc:
             raise TakeError(f"Corrupt take {take.id}: could not read {take.path}: {exc}") from exc
@@ -183,7 +200,7 @@ class TakeLibrary:
 
     def store(
         self, episode: str, line_id: str, origin: str, fingerprint: str, audio: bytes,
-        *, request_json: str | None = None,
+        *, request_json: str | None = None, label: str | None = None,
     ) -> Take:
         try:
             read_samples(BytesIO(audio), require_wav=True)
@@ -191,11 +208,11 @@ class TakeLibrary:
             raise TakeError(f"Invalid {origin} audio: {exc}") from exc
         checksum = sha256(audio).hexdigest()
         cursor = self._db.execute(
-            """INSERT INTO takes (episode, line_id, origin, fingerprint, sha256, request_json)
-            VALUES (?, ?, ?, ?, ?, ?)""",
-            (episode, line_id, origin, fingerprint, checksum, request_json),
+            """INSERT INTO takes (episode, line_id, origin, fingerprint, sha256, request_json, label)
+            VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (episode, line_id, origin, fingerprint, checksum, request_json, label),
         )
-        take = Take(cursor.lastrowid, episode, line_id, origin, fingerprint, checksum, request_json)
+        take = Take(cursor.lastrowid, episode, line_id, origin, fingerprint, checksum, request_json, label)
         # Publish complete bytes before the database transaction exposes their reference.
         # A rollback after publication leaves a reusable, unreferenced blob.
         destination = self.root / take.path

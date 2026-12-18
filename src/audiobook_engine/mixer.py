@@ -4,6 +4,7 @@ from collections import defaultdict
 from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
+from typing import BinaryIO
 
 import numpy as np
 import soundfile as sf
@@ -94,11 +95,12 @@ def _ducking_gain(start: int, end: int, speech: list[Clip], settings: dict) -> n
 
 
 def write_mix(
-    path: Path, clips: list[Clip], timeline: dict, *, stems: dict[str, Path] | None = None,
+    path: Path | BinaryIO, clips: list[Clip], timeline: dict, *, stems: dict[str, Path] | None = None,
+    frame_range: tuple[int, int] | None = None,
 ) -> None:
     """Write a PCM preview, or a floating-point pre-master mix and its stems."""
-    total_frames = timeline["total_frames"]
-    if stems is None and total_frames * CHANNELS * 3 + 36 >= 2**32:
+    first_frame, last_frame = frame_range or (0, timeline["total_frames"])
+    if stems is None and (last_frame - first_frame) * CHANNELS * 3 + 36 >= 2**32:
         raise PreviewError("preview exceeds the size limit for a 24-bit WAV")
 
     tracks = timeline["tracks"]
@@ -120,8 +122,8 @@ def write_mix(
         else:
             wav = stack.enter_context(sf.SoundFile(path, **audio, format="WAV", subtype="PCM_24"))
 
-        for start in range(0, total_frames, SAMPLE_RATE):
-            end = min(start + SAMPLE_RATE, total_frames)
+        for start in range(first_frame, last_frame, SAMPLE_RATE):
+            end = min(start + SAMPLE_RATE, last_frame)
             mix = np.zeros((end - start, CHANNELS), dtype=np.float64)
             envelope = _ducking_gain(start, end, speech, ducking) if ducking else None
             with np.errstate(over="ignore", invalid="ignore"):

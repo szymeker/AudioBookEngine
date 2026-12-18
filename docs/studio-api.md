@@ -12,6 +12,16 @@ Open **Script** beside an episode. Add a scene and choose its room, then add dia
 
 Open `/api/v1/openapi.json` on the printed loopback address for the OpenAPI contract. To serve an alternate build, pass `--ui-dir /path/to/dist`. The build must include `index.html`, reference local assets and live in a directory separate from the workspace.
 
+## Import and audition audio
+
+Save dialogue or recording cues, then open **Takes** on a cue to **Import voice WAV**. The first compatible recording fills an empty cue. Additional imports appear alongside earlier recordings and synthesized takes. **Play alone** plays the source WAV. **In context** substitutes that take in a scene audition, including the surrounding cues and current mix settings. Use **Select take** and **Lock current take** to publish your choice to the CLI's take library.
+
+Use the WAV picker on a sound effect, ambience or music cue to register an asset and select it in the draft. Save the script to attach the asset. Open **Mix settings** to adjust gain, delay and fades. Choose **Overlay** under **Playback** to layer a cue with another sound, then set the anchor cue, anchor point and offset if needed.
+
+**Load scene waveform** plays the saved scene mix. Select a cue marker or seek on the waveform to find its script cue. Use **Seek waveform** on a script cue to move playback back to its start. The audition lists any unavailable cues it skipped. Keep the project's `.audiobook/` directory when moving or backing up the project. It contains the take database, take WAVs and imported assets referenced by the script.
+
+In hybrid and automatic projects, use **Review generation** for missing dialogue or **Review retake** for alternatives to a line. Studio shows the planned lines, estimated credits, any configured monetary price and the remaining episode budget. Enter a run cap and use **Generate** or **Retake** to authorize that review. The server checks the current script, dated rate, episode budget and variant limit again before submitting. One review can start at most one run. Refreshing Studio during a run reconnects to its status. Provider credentials stay in the local server's environment.
+
 ## Build and verify the frontend
 
 The React and TypeScript source is in `web/`. Node.js and pnpm are only needed for frontend development. The build writes the offline assets to `src/audiobook_engine/studio/web/`, where the Python package can serve them directly. Commit regenerated assets with frontend changes.
@@ -23,7 +33,7 @@ pnpm --dir web exec playwright install chromium
 pnpm --dir web test
 ```
 
-The smoke test launches `./audiobook studio` and `Audiobook Studio.command` against a temporary workspace. It covers scene and cue editing, validation, both import formats, ID persistence, CLI compilation and conflicts with external edits. It exercises the bundled UI in Chromium and fails if a page requests anything outside the launcher's loopback origin. Set `STUDIO_BROWSER` to use an installed Chromium or Chrome executable. Installing the Playwright browser is only needed when using the Playwright-managed Chromium.
+The smoke test launches `./audiobook studio` and `Audiobook Studio.command` against a temporary workspace. It covers script editing and conflicts, audio imports, take selection and locking, waveform seeking in both directions and CLI rendering. A fake provider checks the over-budget and duplicate-retake paths. The test exercises the bundled UI in Chromium and fails if a page requests anything outside the launcher's loopback origin. Set `STUDIO_BROWSER` to use an installed Chromium or Chrome executable. Installing the Playwright browser is only needed when using the Playwright-managed Chromium.
 
 ## Workspace and revisions
 
@@ -66,5 +76,13 @@ All routes below are relative to `/api/v1`.
 | `PUT /projects/{project_id}/episodes/{episode_id}/script` | `revision`, edited `production`, imported `markdown` if it accompanies the draft | Saved script and new revision |
 | `POST /projects/{project_id}/media` | Raw `audio/wav` body | `201` with media ID, size, frames, channels, sample rate and `Location` |
 | `GET /projects/{project_id}/media/{media_id}` | Optional `Range` header | Staged WAV bytes |
+| `POST /projects/{project_id}/episodes/{episode_id}/audio/assets` | Script `revision`, uploaded `media_id` and asset `name` | Updated script revision and asset choices |
+| `GET /projects/{project_id}/episodes/{episode_id}/audio/cues/{cue_id}/takes` | Script `revision` query parameter | Candidate takes, active take and lock state |
+| `POST /projects/{project_id}/episodes/{episode_id}/audio/cues/{cue_id}/takes` | Script `revision` and `action`. For `import`, include `media_id` and `label`. For `select`, include `take_id`. | Updated takes and lock state |
+| `GET /projects/{project_id}/takes/{take_id}` | Optional `Range` header | Take WAV |
+| `POST /projects/{project_id}/episodes/{episode_id}/audio/audition` | Script `revision`, `cue_id` and optional `take_id` | Multipart response with a JSON timeline and scene WAV |
+| `POST /projects/{project_id}/episodes/{episode_id}/audio/synthesis` | Script `revision`, optional retake `line_id` and `variants` | Single-use review ID, planned lines, estimated credits and remaining budget |
+| `POST /projects/{project_id}/episodes/{episode_id}/audio/synthesis/{review_id}` | Explicit `max_credits` | `202` with job status for this review |
+| `GET /projects/{project_id}/episodes/{episode_id}/audio/synthesis/{review_id}` | | Current job status and outcome |
 
-Uploads accept mono or stereo RIFF/WAVE PCM recordings (integer or floating point) up to 64 MiB. The server validates the data before storing it under the project and assigns its own filename. Uploading stages audio for the browser. Attaching it to a cue or registering it as an asset belongs to the audio and takes workflow.
+Uploads accept mono or stereo RIFF/WAVE PCM recordings (integer or floating point) up to 64 MiB. The server validates the data and assigns its own filename. Use the takes or asset route to attach a staged upload.

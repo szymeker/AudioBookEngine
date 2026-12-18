@@ -252,6 +252,50 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   overflow-wrap: anywhere;
 }
 
+.audio-panel { display: grid; gap: 14px; margin-bottom: 16px; }
+.audio-panel p { margin: 0; overflow-wrap: anywhere; }
+.audio-panel h2 { overflow-wrap: anywhere; }
+.audio-tools { display: grid; gap: 12px; }
+.audio-tools .actions, .cue-audio-actions { align-items: end; }
+.audio-file { max-width: min(100%, 300px); }
+.audio-note, .take-row small, .waveform-cues small { color: var(--muted); font-size: .82rem; }
+.take-list { margin: 0; padding: 0; list-style: none; }
+.take-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding: 10px 0;
+  overflow-wrap: anywhere;
+}
+.take-row > div:first-child { display: grid; gap: 4px; min-width: 0; }
+.cue-audio-actions:not(:empty), .cue-mix { margin-top: 12px; }
+.cue-mix summary { color: var(--muted); font-size: .9rem; cursor: pointer; }
+.check-field { display: flex; align-items: center; gap: 8px; align-self: end; min-height: 40px; }
+.cue-playing { outline: 2px solid #718c78; outline-offset: 7px; border-radius: 2px; }
+.audition-waveform { display: grid; gap: 10px; min-width: 0; }
+.audition-waveform h3 { margin: 0; font-size: 1rem; }
+.waveform-time { font: .85rem ui-monospace, monospace; color: var(--muted); }
+.audition-waveform canvas {
+  display: block;
+  width: 100%;
+  height: 96px;
+  border-radius: 8px;
+  background: #222f34;
+  cursor: pointer;
+}
+.audition-waveform input { width: 100%; margin: 0; accent-color: #37645f; }
+.audio-panel audio { width: min(100%, 560px); }
+.waveform-cues { display: flex; flex-wrap: wrap; gap: 4px; }
+.waveform-cues button { max-width: 100%; overflow-wrap: anywhere; }
+.waveform-cues [aria-current] { background: #e2eee7; color: #2e5446; }
+.credit-summary { display: flex; flex-wrap: wrap; gap: 10px 28px; margin: 0; }
+.credit-summary dt { color: var(--muted); font-size: .85rem; }
+.credit-summary dd { margin: 3px 0 0; font-size: 1.15rem; }
+.review-lines { margin: 0; padding-left: 22px; overflow-wrap: anywhere; }
+
 @media (max-width: 1120px) {
   .collections { grid-template-columns: 1fr; }
 }

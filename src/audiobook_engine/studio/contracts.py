@@ -121,10 +121,85 @@ class ImportedScript(StrictModel):
 class EpisodeScript(StrictModel):
     revision: SHA256
     title: str
+    mode: ProductionMode
     production: dict | None
     yaml: str | None
     options: ScriptOptions
     issues: list[FieldIssue]
+
+
+class RegisterAsset(RevisionRequest):
+    media_id: MediaID
+    name: Identifier
+
+
+TakeID = Annotated[int, Field(gt=0, lt=2**53)]
+
+
+class TakeChange(RevisionRequest):
+    action: Literal["import", "select", "lock", "unlock"]
+    media_id: MediaID | None = None
+    take_id: TakeID | None = None
+    label: Title | None = None
+
+    @model_validator(mode="after")
+    def check_fields(self) -> "TakeChange":
+        importing = self.action == "import"
+        if importing != (self.media_id is not None) or importing != (self.label is not None):
+            raise ValueError("An import requires a media ID and a file name.")
+        if (self.action == "select") != (self.take_id is not None):
+            raise ValueError("Selection requires a take ID.")
+        return self
+
+
+class TakeCandidate(StrictModel):
+    id: TakeID
+    origin: Literal["override", "synthesis"]
+    label: str | None
+    compatible: bool
+
+
+class CueTakes(StrictModel):
+    candidates: list[TakeCandidate]
+    active_id: TakeID | None
+    locked: bool
+    issue: str | None
+
+
+class AuditionRequest(RevisionRequest):
+    cue_id: Identifier
+    take_id: TakeID | None = None
+
+
+class SynthesisReview(RevisionRequest):
+    line_id: Identifier | None = None
+    variants: Annotated[int, Field(ge=1, lt=2**31)] = 1
+
+
+class CreditAuthorization(StrictModel):
+    max_credits: Annotated[int, Field(gt=0, lt=2**53)]
+
+
+class ReviewLine(StrictModel):
+    id: Identifier
+    variants: int
+    credits: int | None
+
+
+class SynthesisQuote(StrictModel):
+    id: MediaID
+    lines: list[ReviewLine]
+    credits: int | None
+    remaining: int | None
+    price: str | None
+    currency: str | None
+    issue: str | None
+
+
+class SynthesisStatus(StrictModel):
+    id: MediaID
+    status: Literal["review", "running", "completed", "failed"]
+    message: str | None
 
 
 class ErrorDetail(StrictModel):

@@ -49,12 +49,19 @@ export interface Cue {
   character?: string;
   emotion?: string;
   text?: string;
+  required_recording?: boolean;
   transcript?: string;
   duration_ms?: number | null;
   environment?: string;
   asset?: string;
   mode?: ClipMode;
   anchor?: { event: string; point?: "start" | "end"; offset_ms?: number } | null;
+  gain_db?: number;
+  delay_ms?: number;
+  pause_after_ms?: number;
+  fade_in_ms?: number;
+  fade_out_ms?: number;
+  loop?: boolean;
 }
 
 export interface Scene {
@@ -86,6 +93,52 @@ export interface EpisodeScript {
   yaml: string | null;
   options: ScriptOptions;
   issues: FieldIssue[];
+  mode: Mode;
+}
+
+export interface Take {
+  id: number;
+  origin: "override" | "synthesis";
+  label: string | null;
+  compatible: boolean;
+}
+
+export interface CueTakes {
+  candidates: Take[];
+  active_id: number | null;
+  locked: boolean;
+  issue: string | null;
+}
+
+export interface CueRange {
+  id: string;
+  type: CueType;
+  start: number;
+  end: number;
+}
+
+export interface Audition {
+  audio: Blob;
+  duration: number;
+  peaks: number[];
+  ranges: CueRange[];
+  issues: string[];
+}
+
+export interface Quote {
+  id: string;
+  lines: { id: string; variants: number; credits: number | null }[];
+  credits: number | null;
+  remaining: number | null;
+  price: string | null;
+  currency: string | null;
+  issue: string | null;
+}
+
+export interface SynthesisJob {
+  id: string;
+  status: "review" | "running" | "completed" | "failed";
+  message: string | null;
 }
 
 export class ApiError extends Error {
@@ -94,14 +147,15 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, signal?: AbortSignal, method = "GET", body?: object): Promise<T> {
+async function send(path: string, signal?: AbortSignal, method = "GET", body?: object): Promise<Response> {
   let response: Response;
   try {
+    const upload = body instanceof Blob;
     response = await fetch(`/api/v1${path}`, {
       signal,
       method,
-      headers: body ? { "Content-Type": "application/json", "X-Audiobook-Studio": "1" } : undefined,
-      body: body && JSON.stringify(body),
+      headers: body ? { "Content-Type": upload ? "audio/wav" : "application/json", "X-Audiobook-Studio": "1" } : undefined,
+      body: upload ? body : body && JSON.stringify(body),
     });
   } catch (error) {
     if (signal?.aborted) throw error;
@@ -116,15 +170,27 @@ async function request<T>(path: string, signal?: AbortSignal, method = "GET", bo
     throw new ApiError("request_failed", `Studio returned HTTP ${response.status}.`);
   }
 
-  return response.json();
+  return response;
+}
+
+async function request<T>(path: string, signal?: AbortSignal, method = "GET", body?: object): Promise<T> {
+  return (await send(path, signal, method, body)).json();
 }
 
 function projectPath(id: string) {
   return `/projects/${encodeURIComponent(id)}`;
 }
 
+function episodePath(id: string, episode: string) {
+  return `${projectPath(id)}/episodes/${encodeURIComponent(episode)}`;
+}
+
 function scriptPath(id: string, episode: string) {
-  return `${projectPath(id)}/episodes/${encodeURIComponent(episode)}/script`;
+  return `${episodePath(id, episode)}/script`;
+}
+
+function audioPath(id: string, episode: string) {
+  return `${episodePath(id, episode)}/audio`;
 }
 
 export const api = {
@@ -151,4 +217,28 @@ export const api = {
     request<{ production: Production; issues: FieldIssue[] }>(
       `${scriptPath(id, episode)}/import`, undefined, "POST", { format, text, markdown },
     ),
+  uploadWav: (id: string, file: File) =>
+    request<{ id: string }>(`${projectPath(id)}/media`, undefined, "POST", file),
+  registerAsset: (id: string, episode: string, revision: string, name: string, media_id: string) =>
+    request<EpisodeScript>(`${audioPath(id, episode)}/assets`, undefined, "POST", { revision, name, media_id }),
+  cueTakes: (id: string, episode: string, cue: string, revision: string, signal?: AbortSignal) =>
+    request<CueTakes>(`${audioPath(id, episode)}/cues/${encodeURIComponent(cue)}/takes?revision=${revision}`, signal),
+  changeTake: (id: string, episode: string, cue: string, revision: string, change: object) =>
+    request<CueTakes>(`${audioPath(id, episode)}/cues/${encodeURIComponent(cue)}/takes`, undefined, "POST",
+      { revision, ...change }),
+  takeUrl: (id: string, take: number) => `/api/v1${projectPath(id)}/takes/${take}`,
+  audition: async (id: string, episode: string, revision: string, cue_id: string, take_id?: number) => {
+    const response = await send(`${audioPath(id, episode)}/audition`, undefined, "POST", { revision, cue_id, take_id });
+    const parts = await response.formData();
+    const timeline = JSON.parse(String(parts.get("timeline")));
+    const audio = parts.get("audio");
+    if (!(audio instanceof Blob)) throw new ApiError("audition_error", "Studio did not return audition audio.");
+    return { ...timeline, audio } as Audition;
+  },
+  reviewSynthesis: (id: string, episode: string, revision: string, line_id: string | undefined, variants: number) =>
+    request<Quote>(`${audioPath(id, episode)}/synthesis`, undefined, "POST", { revision, line_id, variants }),
+  startSynthesis: (id: string, episode: string, reviewId: string, max_credits: number) =>
+    request<SynthesisJob>(`${audioPath(id, episode)}/synthesis/${reviewId}`, undefined, "POST", { max_credits }),
+  synthesisStatus: (id: string, episode: string, reviewId: string, signal?: AbortSignal) =>
+    request<SynthesisJob>(`${audioPath(id, episode)}/synthesis/${reviewId}`, signal),
 };

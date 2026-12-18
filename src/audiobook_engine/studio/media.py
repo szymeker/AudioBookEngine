@@ -2,6 +2,7 @@
 
 import os
 import shutil
+import stat
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryFile
 from typing import BinaryIO
@@ -18,6 +19,16 @@ from audiobook_engine.studio.workspace import Workspace
 MAX_UPLOAD_BYTES = 64 * 1024 * 1024
 WAV_TYPE = "audio/wav"
 WAV_SAMPLE_BYTES = {"PCM_U8": 1, "PCM_16": 2, "PCM_24": 3, "PCM_32": 4, "FLOAT": 4, "DOUBLE": 8}
+
+
+def media_path(workspace: Workspace, project_id: str, media_id: str) -> Path:
+    path = workspace.media_directory(project_id) / f"{media_id}.wav"
+    try:
+        if stat.S_ISREG(path.lstat().st_mode):
+            return path
+    except FileNotFoundError:
+        pass
+    raise StudioError(404, "media_not_found", "This recording is absent from the project.")
 
 
 def _wav_data_size(source: BinaryIO, size: int) -> int:

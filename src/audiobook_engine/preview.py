@@ -104,7 +104,7 @@ def _apply_room(
     return replace(clip, wet_samples=wet), {**room, "impulse_response_sha256": impulse.sha256}
 
 
-def schedule_episode(compilation: Compilation) -> tuple[dict, list[Clip]]:
+def schedule_episode(compilation: Compilation, *, allow_missing: bool = False) -> tuple[dict, list[Clip]]:
     """Resolve and decode the local cues before writing any audio outputs."""
     cursor = 0
     events = []
@@ -139,13 +139,24 @@ def schedule_episode(compilation: Compilation) -> tuple[dict, list[Clip]]:
                     start = target[f"{anchor['point']}_frame"] + (
                         anchor["offset_ms"] + event["delay_ms"]
                     ) * FRAMES_PER_MS
+                path = compilation.project_root / media if media else None
+                if allow_missing:
+                    issue = None
+                    if path is None:
+                        issue = event.get("asset_issue") or event["take_issue"]
+                    elif not path.is_file():
+                        issue = "media file is missing"
+                    elif anchor and anchor["event"] not in positions:
+                        issue = "anchor cue is unavailable"
+                    if issue:
+                        events.append({**entry, "issue": issue})
+                        continue
                 try:
-                    if media is None:
+                    if path is None:
                         raise PreviewError(event.get("asset_issue") or event["take_issue"])
-                    path = (compilation.project_root / media).resolve()
                     if start < 0:
                         raise PreviewError(f"anchor starts before frame zero ({start})")
-                    clip, checksum = _clip_for_event(event, path, start, decoded)
+                    clip, checksum = _clip_for_event(event, path.resolve(), start, decoded)
                     if environment in rooms and event.get("reverb", True):
                         clip, entry["room"] = _apply_room(compilation.project_root, clip, rooms[environment], decoded)
                         entry["tail_end_frame"] = clip.rendered_end

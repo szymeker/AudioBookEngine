@@ -96,13 +96,38 @@ function MoveButtons({ name, index, length, onMove, onRemove }: {
   );
 }
 
-function CueRow({ cue, index, count, options, earlier, issues, onEdit, onMove, onRemove }: {
+function MixNumber({ label, value, min, step = 1, onChange }: {
+  label: string;
+  value?: number | null;
+  min?: number;
+  step?: number;
+  onChange: (value: number | null) => void;
+}) {
+  return <label className="field">
+    <span>{label}</span>
+    <input type="number" value={value ?? ""} min={min} step={step} onChange={event => {
+      onChange(Number.isFinite(event.target.valueAsNumber) ? event.target.valueAsNumber : null);
+    }} />
+  </label>;
+}
+
+interface CueAudioActions {
+  active?: string;
+  seekable: Set<string>;
+  canAudition: boolean;
+  open: (cue: Cue) => void;
+  seek: (cue: string) => void;
+  importAsset: (cue: string, file: File) => void;
+}
+
+function CueRow({ cue, index, count, options, earlier, issues, audio, onEdit, onMove, onRemove }: {
   cue: Cue;
   index: number;
   count: number;
   options: ScriptOptions;
   earlier: string[];
   issues: FieldIssue[];
+  audio: CueAudioActions;
   onEdit: (change: Partial<Cue>) => void;
   onMove: (offset: number) => void;
   onRemove: () => void;
@@ -113,7 +138,8 @@ function CueRow({ cue, index, count, options, earlier, issues, onEdit, onMove, o
   const mode = cue.mode ?? (cue.type === "sfx" ? "sequential" : "overlay");
 
   return (
-    <li className="cue" aria-label={`Cue ${index + 1} · ${cueLabels[cue.type]}`}
+    <li className={`cue${audio.active === cue.id ? " cue-playing" : ""}`} id={`cue-${cue.id}`} tabIndex={-1}
+      aria-current={audio.active === cue.id ? "true" : undefined} aria-label={`Cue ${index + 1} · ${cueLabels[cue.type]}`}
       aria-describedby={issues.length ? issueId : undefined}>
       <div className="cue-heading">
         <div><strong>{cueLabels[cue.type]}</strong><code>{cue.id}</code>
@@ -144,35 +170,78 @@ function CueRow({ cue, index, count, options, earlier, issues, onEdit, onMove, o
         )}
         {cue.type === "environment" && <Choice label="Room" value={cue.environment ?? ""} options={options.environments}
           onChange={environment => onEdit({ environment })} />}
-        {media && <>
+        {media &&
           <Choice label="Asset" value={cue.asset ?? ""} options={options.assets} onChange={asset => onEdit({ asset })} />
+        }
+        {(performance || media) &&
           <label className="field">
             <span>Playback</span>
             <select value={mode} onChange={event => {
               const mode = event.target.value === "sequential" ? "sequential" : "overlay";
-              onEdit(mode === "sequential" && cue.anchor ? { mode, anchor: null } : { mode });
+              onEdit(mode === "sequential" ? { mode, anchor: null } : { mode, pause_after_ms: 0 });
             }}>
               <option value="sequential">Sequential</option>
               <option value="overlay">Overlay</option>
             </select>
           </label>
-        </>}
-        {(cue.anchor || (media && mode === "overlay")) && (
+        }
+        {((performance || media) && mode === "overlay") && (
           <Choice label="Anchor to cue" empty="None" value={cue.anchor?.event ?? ""} options={earlier}
             onChange={event => onEdit({ anchor: event ? { ...cue.anchor, event } : null })} />
         )}
+      </div>
+      {(performance || media) && <details className="cue-mix">
+        <summary>Mix settings</summary>
+        <div className="cue-fields">
+          <MixNumber label="Gain (dB)" value={cue.gain_db ?? 0} step={0.1} onChange={gain => onEdit({ gain_db: gain ?? 0 })} />
+          <MixNumber label="Delay (ms)" value={cue.delay_ms ?? 0} min={0} onChange={delay => onEdit({ delay_ms: delay ?? 0 })} />
+          <MixNumber label="Fade in (ms)" value={cue.fade_in_ms ?? 0} min={0} onChange={fade => onEdit({ fade_in_ms: fade ?? 0 })} />
+          <MixNumber label="Fade out (ms)" value={cue.fade_out_ms ?? 0} min={0} onChange={fade => onEdit({ fade_out_ms: fade ?? 0 })} />
+          {mode === "sequential" && <MixNumber label="Pause after (ms)" value={cue.pause_after_ms ?? 0} min={0}
+            onChange={pause => onEdit({ pause_after_ms: pause ?? 0 })} />}
+          {cue.anchor && <>
+            <Choice label="Anchor point" value={cue.anchor.point ?? "start"} options={["start", "end"]}
+              labels={{ start: "Start", end: "End" }} onChange={point => {
+                if (cue.anchor && (point === "start" || point === "end")) onEdit({ anchor: { ...cue.anchor, point } });
+              }} />
+            <MixNumber label="Anchor offset (ms)" value={cue.anchor.offset_ms ?? 0} onChange={offset => {
+              if (cue.anchor) onEdit({ anchor: { ...cue.anchor, offset_ms: offset ?? 0 } });
+            }} />
+          </>}
+          {media && <>
+            <MixNumber label="Duration (ms)" value={cue.duration_ms} min={1} onChange={duration_ms => onEdit({ duration_ms })} />
+            <label className="check-field"><input type="checkbox" checked={cue.loop ?? false}
+              onChange={event => onEdit({ loop: event.target.checked })} /> Loop audio</label>
+          </>}
+        </div>
+      </details>}
+      <div className="actions cue-audio-actions">
+        {media && <label className="field audio-file">
+          <span>Import {cueLabels[cue.type].toLowerCase()} WAV</span>
+          <input type="file" accept=".wav,audio/wav" onChange={event => {
+            const file = event.target.files?.[0];
+            if (file) audio.importAsset(cue.id, file);
+            event.target.value = "";
+          }} />
+        </label>}
+        {(performance || media) && <button type="button" className="button secondary compact"
+          disabled={!audio.canAudition} onClick={() => audio.open(cue)}>{performance ? "Takes" : "Audition scene"}</button>}
+        {audio.seekable.has(cue.id) && <button type="button" className="button quiet compact" onClick={() => audio.seek(cue.id)}>
+          Seek waveform
+        </button>}
       </div>
     </li>
   );
 }
 
-export function SceneEditor({ scene, index, count, options, earlier, issues, onEdit, onMove, onRemove }: {
+export function SceneEditor({ scene, index, count, options, earlier, issues, audio, onEdit, onMove, onRemove }: {
   scene: Scene;
   index: number;
   count: number;
   options: ScriptOptions;
   earlier: string[];
   issues: FieldIssue[];
+  audio: CueAudioActions;
   onEdit: (scene: Scene) => void;
   onMove: (offset: number) => void;
   onRemove: () => void;
@@ -209,7 +278,7 @@ export function SceneEditor({ scene, index, count, options, earlier, issues, onE
         {scene.events.map((cue, cueIndex) => (
           <CueRow key={keys[cueIndex]} cue={cue} index={cueIndex} count={scene.events.length}
             earlier={[...earlier, ...scene.events.slice(0, cueIndex).map(cue => cue.id)]}
-            options={options} issues={here.filter(issue => issue.path[4] === "events" && issue.path[5] === cueIndex)}
+            options={options} audio={audio} issues={here.filter(issue => issue.path[4] === "events" && issue.path[5] === cueIndex)}
             onEdit={change => onEdit({
               ...scene, events: scene.events.map((event, position) => position === cueIndex ? { ...event, ...change } : event),
             })}

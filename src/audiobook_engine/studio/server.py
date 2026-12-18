@@ -1,7 +1,6 @@
 """Serve the Studio's versioned API and local browser assets."""
 
 import socket
-import stat
 import webbrowser
 from contextlib import asynccontextmanager
 from http import HTTPStatus
@@ -10,21 +9,26 @@ from threading import Thread
 from typing import Annotated
 
 import uvicorn
-from fastapi import APIRouter, Depends, FastAPI, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.security import APIKeyHeader
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException
 
+from audiobook_engine.script import Identifier, SHA256
+from audiobook_engine.studio.audio import EpisodeAudio
 from audiobook_engine.studio.contracts import (
-    EpisodeAdd, EpisodeOrder, EpisodeRename, EpisodeScript, ErrorResponse, FieldIssue, ImportedScript, MediaID,
-    MediaUpload, ProjectCreate, ProjectDetails, ProjectID, ProjectList, ProjectUpdate, ScriptImport, ScriptSave,
-    StudioError,
+    AuditionRequest, CreditAuthorization, CueTakes, EpisodeAdd, EpisodeOrder, EpisodeRename, EpisodeScript,
+    ErrorResponse, FieldIssue, ImportedScript, MediaID, MediaUpload, ProjectCreate, ProjectDetails, ProjectID,
+    ProjectList, ProjectUpdate, RegisterAsset, ScriptImport, ScriptSave, StudioError, SynthesisQuote,
+    SynthesisReview, SynthesisStatus, TakeChange, TakeID,
 )
-from audiobook_engine.studio.media import WAV_TYPE, upload_wav
+from audiobook_engine.studio.media import WAV_TYPE, media_path, upload_wav
 from audiobook_engine.studio.scripts import EpisodeScripts
+from audiobook_engine.studio.synthesis import StudioSynthesis
 from audiobook_engine.studio.workspace import Workspace
+from audiobook_engine.take_library import TakeError
 
 HOST = "127.0.0.1"
 API = "/api/v1"
@@ -53,6 +57,8 @@ def create_app(
 ) -> FastAPI:
     workspace = Workspace(workspace_root)
     scripts = EpisodeScripts(workspace)
+    audio = EpisodeAudio(scripts)
+    synthesis = StudioSynthesis(audio)
     authority = f"{HOST}:{port}"
     origin = f"http://{authority}"
     bundle = ui_dir.expanduser().resolve() if ui_dir else Path(__file__).with_name("web")
@@ -97,6 +103,10 @@ def create_app(
     @app.exception_handler(StudioError)
     async def studio_error(_: Request, error: StudioError) -> JSONResponse:
         return _error(error)
+
+    @app.exception_handler(TakeError)
+    async def take_error(_: Request, error: TakeError) -> JSONResponse:
+        return _error(StudioError(409, "take_error", str(error)))
 
     @app.exception_handler(OSError)
     async def io_error(_: Request, error: OSError) -> JSONResponse:
@@ -169,6 +179,48 @@ def create_app(
     def import_script(project_id: ProjectID, episode_id: str, payload: ScriptImport) -> ImportedScript:
         return scripts.import_script(project_id, episode_id, payload)
 
+    audio_path = "/projects/{project_id}/episodes/{episode_id}/audio"
+
+    @api.post(f"{audio_path}/assets", dependencies=write, responses=_responses(404, 409))
+    def register_asset(project_id: ProjectID, episode_id: str, payload: RegisterAsset) -> EpisodeScript:
+        return scripts.register_asset(project_id, episode_id, payload)
+
+    @api.get(f"{audio_path}/cues/{{cue_id}}/takes", responses=_responses(404, 409))
+    def cue_takes(project_id: ProjectID, episode_id: str, cue_id: Identifier, revision: SHA256) -> CueTakes:
+        return audio.takes(project_id, episode_id, cue_id, revision)
+
+    @api.post(f"{audio_path}/cues/{{cue_id}}/takes", dependencies=write, responses=_responses(404, 409))
+    def change_take(project_id: ProjectID, episode_id: str, cue_id: Identifier, payload: TakeChange) -> CueTakes:
+        return audio.change(project_id, episode_id, cue_id, payload)
+
+    @api.get("/projects/{project_id}/takes/{take_id}", response_class=FileResponse, responses=_responses(404, 409))
+    def take_file(project_id: ProjectID, take_id: TakeID) -> FileResponse:
+        return audio.take_file(project_id, take_id)
+
+    @api.post(
+        f"{audio_path}/audition", dependencies=write,
+        responses={**_responses(404, 409), 200: {"content": {"multipart/form-data": {}}}}, response_class=Response,
+    )
+    def audition(project_id: ProjectID, episode_id: str, payload: AuditionRequest) -> Response:
+        return audio.audition(project_id, episode_id, payload)
+
+    review_path = f"{audio_path}/synthesis"
+
+    @api.post(review_path, dependencies=write, responses=_responses(404, 409))
+    def review_synthesis(project_id: ProjectID, episode_id: str, payload: SynthesisReview) -> SynthesisQuote:
+        return synthesis.review(project_id, episode_id, payload)
+
+    @api.post(f"{review_path}/{{review_id}}", status_code=202, dependencies=write, responses=_responses(404, 409))
+    def start_synthesis(
+        project_id: ProjectID, episode_id: str, review_id: MediaID, payload: CreditAuthorization,
+        background: BackgroundTasks,
+    ) -> SynthesisStatus:
+        return synthesis.start(project_id, episode_id, review_id, payload.max_credits, background)
+
+    @api.get(f"{review_path}/{{review_id}}", responses=_responses(404, 409))
+    def synthesis_status(project_id: ProjectID, episode_id: str, review_id: MediaID) -> SynthesisStatus:
+        return synthesis.status(project_id, episode_id, review_id)
+
     @api.post(
         "/projects/{project_id}/media", status_code=201, dependencies=write,
         responses=_responses(404, 413, 415),
@@ -188,14 +240,7 @@ def create_app(
         }}},
     )
     def get_wav(project_id: ProjectID, media_id: MediaID) -> FileResponse:
-        path = workspace.media_directory(project_id) / f"{media_id}.wav"
-        try:
-            metadata = path.lstat()
-        except FileNotFoundError as exc:
-            raise StudioError(404, "media_not_found", "This recording is absent from the project.") from exc
-        if not stat.S_ISREG(metadata.st_mode):
-            raise StudioError(404, "media_not_found", "This recording is absent from the project.")
-        return FileResponse(path, stat_result=metadata, media_type=WAV_TYPE)
+        return FileResponse(media_path(workspace, project_id, media_id), media_type=WAV_TYPE)
 
     app.include_router(api)
     if has_bundle:

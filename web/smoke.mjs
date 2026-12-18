@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
-import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -226,6 +226,102 @@ async function verifyScriptEditor(page, manifest) {
   assert.match(await readFile(script, "utf8"), /Revised after comparison/);
 }
 
+async function verifyAudioEditor(page, project, demo) {
+  await page.getByRole("link", { name: "Audio demo" }).click();
+  await page.getByRole("link", { name: "Edit script for Próba montażu" }).click();
+  const cue = id => page.locator(`#cue-${id}`);
+  const fixture = (directory, file) => join(demo, directory, file);
+  const audio = page.getByRole("region", { name: "Audio audition" });
+
+  for (const [id, file] of [["SIG01", "biuro_intro.wav"], ["FX01", "footsteps.wav"]]) {
+    await cue(id).getByLabel("Import sound effect WAV").setInputFiles(fixture("media", file));
+    await page.getByText("Audio imported. Save the script to attach it.").waitFor();
+    await saveScript(page);
+  }
+  for (const id of ["F001", "L001"]) {
+    await cue(id).getByRole("button", { name: "Takes" }).click();
+    await audio.getByLabel("Import voice WAV").setInputFiles(fixture("overrides", `${id}.wav`));
+    await audio.getByText("Current take", { exact: true }).waitFor();
+    await audio.getByRole("button", { name: "Close audio" }).click();
+  }
+
+  await cue("F001").getByRole("button", { name: "Takes" }).click();
+  const alternateFile = await readFile(fixture("overrides", "L001.wav"));
+  await audio.getByLabel("Import voice WAV").setInputFiles({
+    name: "Alternate.wav", mimeType: "audio/wav", buffer: alternateFile,
+  });
+  const alternate = audio.getByRole("listitem").filter({ hasText: "Alternate.wav" });
+  await alternate.getByRole("button", { name: "Play alone" }).click();
+  await audio.getByLabel(/Take \d+ audition/).waitFor();
+  await alternate.getByRole("button", { name: "In context" }).click();
+  const sceneAudio = audio.getByLabel("Scene audition", { exact: true });
+  await page.waitForFunction(() => Number.isFinite(document.querySelector('audio[aria-label="Scene audition"]')?.duration));
+  const waveform = audio.getByRole("slider", { name: "Seek scene waveform" });
+  await cue("L001").getByRole("button", { name: "Seek waveform" }).click();
+  assert.equal(await waveform.evaluate(el => document.activeElement === el), true);
+  await audio.getByRole("button", { name: /^F001 / }).click();
+  assert.equal(await cue("F001").getAttribute("aria-current"), "true");
+  assert.equal(await cue("F001").evaluate(el => document.activeElement === el), true);
+  assert.equal(await sceneAudio.evaluate(el => el.currentTime), 2);
+
+  await alternate.getByRole("button", { name: "Select take" }).click();
+  await alternate.getByText("Current take", { exact: true }).waitFor();
+  await audio.getByRole("button", { name: "Lock current take" }).click();
+  await alternate.getByText("Selected and locked", { exact: true }).waitFor();
+  await audio.getByRole("button", { name: "Unlock take" }).click();
+  await alternate.getByText("Current take", { exact: true }).waitFor();
+  await audio.getByRole("listitem").filter({ hasText: "F001.wav" }).getByRole("button", { name: "Select take" }).click();
+  await audio.getByRole("button", { name: "Lock current take" }).click();
+  await audio.getByText("Selected and locked", { exact: true }).waitFor();
+  await page.reload();
+  await cue("F001").getByRole("button", { name: "Takes" }).click();
+  await audio.getByRole("listitem").filter({ hasText: "F001.wav" }).getByText("Selected and locked").waitFor();
+  const exec = promisify(execFile);
+  await exec(join(root, "audiobook"), ["--project", project, "render", "DEMO"]);
+  const timeline = JSON.parse(await readFile(join(project, "output", "timeline.json"), "utf8"));
+  assert.equal(timeline.total_frames / timeline.sample_rate, 6.5);
+
+  await cue("FX01").locator("summary", { hasText: "Mix settings" }).click();
+  await cue("FX01").getByLabel("Gain (dB)").fill("-20");
+  await cue("FX01").getByLabel("Fade in (ms)").fill("25");
+  await cue("FX01").getByLabel("Delay (ms)").fill("40");
+  await cue("FX01").getByLabel("Anchor to cue").selectOption("F001");
+  await cue("FX01").getByLabel("Anchor point").selectOption("end");
+  await cue("FX01").getByLabel("Anchor offset (ms)").fill("-15");
+  await saveScript(page);
+  assert.match(await readFile(join(project, "production.yaml"), "utf8"), /offset_ms: -15/);
+}
+
+async function verifySynthesis(page, requests) {
+  await page.getByRole("link", { name: "Audio demo" }).click();
+  await page.getByRole("link", { name: "Edit script for Próba montażu" }).click();
+  await page.locator("#cue-F001").getByRole("button", { name: "Takes" }).click();
+  await page.getByRole("button", { name: "Review retake" }).click();
+  const synthesis = page.getByRole("region", { name: "Speech synthesis" });
+  await synthesis.getByLabel("Retake variants").fill("2");
+  await synthesis.getByRole("button", { name: "Estimate retake" }).click();
+  await synthesis.getByRole("alert").getByText(/Estimated 20 credits exceed/).waitFor();
+  assert.equal(await readFile(requests, "utf8"), "");
+  assert.equal(await synthesis.getByRole("button", { name: "Retake", exact: true }).count(), 0);
+
+  await synthesis.getByLabel("Retake variants").fill("1");
+  await synthesis.getByRole("button", { name: "Estimate retake" }).click();
+  await synthesis.getByText("Episode credits remaining", { exact: true }).waitFor();
+  assert.equal(await synthesis.getByText("Jak brzmią te kroki?", { exact: true }).count(), 1);
+  assert.equal(await readFile(requests, "utf8"), "");
+  await synthesis.getByLabel("Authorize up to (credits)").fill("9");
+  const retake = synthesis.getByRole("button", { name: "Retake", exact: true });
+  assert.equal(await retake.isDisabled(), true);
+  await synthesis.getByLabel("Authorize up to (credits)").fill("10");
+  await retake.dblclick();
+  await synthesis.getByText("Synthesis running…", { exact: true }).waitFor();
+  await page.reload();
+  await synthesis.getByText("Generated 1 take using 10 credits.", { exact: true }).waitFor();
+  assert.equal(await readFile(requests, "utf8"), "1");
+  await page.locator("#cue-F001").getByRole("button", { name: "Takes" }).click();
+  await page.getByRole("region", { name: "Audio audition" }).getByText(/Take \d+ · Synthesized/).waitFor();
+}
+
 let browser;
 try {
   await mkdir(workspace);
@@ -303,6 +399,47 @@ try {
     assert.match(await readFile(manifest, "utf8"), /title: Offline project verified/);
     await verifyScriptEditor(page, manifest);
   });
+
+  const demo = join(root, "docs", "examples");
+  const audioProject = join(workspace, "Audio demo");
+  await mkdir(audioProject);
+  for (const file of ["project.yaml", "production.yaml", "source.md"]) {
+    await copyFile(join(demo, file), join(audioProject, file));
+  }
+  await runLauncher(browser, "audiobook", ["studio", "--no-browser"], page => verifyAudioEditor(page, audioProject, demo));
+
+  const paidManifest = join(audioProject, "project.yaml");
+  const paidSettings = [
+    "mode: automatic", "synthesis:", "  provider: elevenlabs", "  model: eleven_flash_v2_5",
+    "  request_format: wav_24000", "  rates:", "    eleven_flash_v2_5:",
+    "      as_of: '2026-12-01'", "      credits_per_character: '0.5'",
+    "budget:", "  episode_max_credits: {DEMO: 15}", "  max_variants_per_line: 3", "",
+  ].join("\n");
+  await writeFile(paidManifest, (await readFile(paidManifest, "utf8"))
+    .replace("name: Funia\n", "name: Funia\n    voice: voice_funia\n") + paidSettings);
+  const calls = join(scratch, "fake-provider-requests");
+  await writeFile(calls, "");
+  // Only this test process installs the recording HTTP double. The production bundle uses the same API.
+  const fakeLauncher = [
+    "import os, sys, time",
+    "from pathlib import Path",
+    "sys.path.insert(0, sys.argv[1])",
+    "from paid_support import FakeService, KEY",
+    "from audiobook_engine import elevenlabs",
+    "from audiobook_engine.studio.server import run_studio",
+    "os.environ['ELEVENLABS_API_KEY'] = KEY",
+    "service = FakeService(Path(sys.argv[2]).read_bytes())",
+    "def record_request():",
+    "    with Path(sys.argv[3]).open('a') as log:",
+    "        log.write('1')",
+    "    time.sleep(1)",
+    "service.on_request = record_request",
+    "elevenlabs.http.client.HTTPSConnection = service.connection",
+    "run_studio(Path(os.environ['AUDIOBOOK_WORKSPACE']), port=0, ui_dir=None, open_browser=False)",
+  ].join("\n");
+  await runLauncher(browser, ".venv/bin/python", [
+    "-c", fakeLauncher, join(root, "tests"), join(demo, "overrides", "F001.wav"), calls,
+  ], page => verifySynthesis(page, calls));
 } finally {
   await browser?.close();
   await rm(scratch, { recursive: true, force: true });

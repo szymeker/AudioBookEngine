@@ -9,13 +9,14 @@ from pathlib import Path
 import yaml
 from pydantic import ValidationError
 
-from audiobook_engine.compiler import production_reference_issues
+from audiobook_engine.compiler import Compilation, compile_production, production_reference_issues
 from audiobook_engine.markdown_import import map_markdown
 from audiobook_engine.script import Production
 from audiobook_engine.script_input import InputFile, ScriptError, YamlInput, markdown_source_name, validation_path
 from audiobook_engine.studio.contracts import (
-    EpisodeScript, FieldIssue, ImportedScript, ScriptImport, ScriptOptions, ScriptSave, StudioError,
+    EpisodeScript, FieldIssue, ImportedScript, RegisterAsset, ScriptImport, ScriptOptions, ScriptSave, StudioError,
 )
+from audiobook_engine.studio.media import media_path
 from audiobook_engine.studio.workspace import MAX_YAML_BYTES, Workspace, _Project, managed_path, read_input, staged_file
 
 
@@ -37,9 +38,8 @@ def _issue(
 
 
 def _parse(file: InputFile) -> YamlInput:
-    # The diagnostic uses a display name instead of a workspace path.
     try:
-        return YamlInput.parse(InputFile(Path("production.yaml"), file.data))
+        return YamlInput.parse(file)
     except ScriptError as exc:
         mark = getattr(exc.__cause__, "problem_mark", None)
         message = getattr(exc.__cause__, "problem", None) or "Could not read the production YAML."
@@ -86,6 +86,7 @@ class _Snapshot:
     production: Production | None
     revision: str
     issues: list[FieldIssue]
+    document: YamlInput | None
 
 
 class EpisodeScripts:
@@ -154,7 +155,7 @@ class EpisodeScripts:
             if production.episode != episode_id:
                 issues.append(_issue(("episode",), f"Expected episode {episode_id!r}, found {production.episode!r}."))
             issues.extend(self._reference_fields(project, production, source, document))
-        return _Snapshot(path, file, source, production, _revision(project, file, source), issues)
+        return _Snapshot(path, file, source, production, _revision(project, file, source), issues, document)
 
     def get(self, project_id: str, episode_id: str) -> EpisodeScript:
         return self._response(self._open(project_id), episode_id)
@@ -167,9 +168,34 @@ class EpisodeScripts:
             draft = self._blank(project, episode_id)
         return EpisodeScript(
             revision=state.revision, title=title, production=draft,
+            mode=(state.production.mode if state.production else None) or project.settings.mode,
             yaml=state.script.data.decode("utf-8-sig", errors="replace") if state.script else None,
             options=self._options(project), issues=state.issues,
         )
+
+    def compilation(self, project: _Project, episode_id: str, revision: str) -> Compilation:
+        state = self._snapshot(project, episode_id)
+        if state.revision != revision:
+            raise _conflict()
+        if state.production is None or state.document is None or state.issues:
+            raise StudioError(422, "invalid_script", "Save a valid script before working with audio.", *state.issues)
+        try:
+            return compile_production(project.document, project.settings, state.document, state.production, state.source)
+        except ScriptError as exc:
+            raise StudioError(422, "invalid_script", str(exc)) from exc
+
+    def register_asset(self, project_id: str, episode_id: str, request: RegisterAsset) -> EpisodeScript:
+        with self.workspace.locked_project(project_id) as project:
+            if self._snapshot(project, episode_id).revision != request.revision:
+                raise _conflict()
+            path = media_path(self.workspace, project_id, request.media_id)
+            entry = {"path": path.relative_to(project.document.file.path.parent).as_posix()}
+            assets = project.document.value.get("assets", {})
+            if request.name in assets and assets[request.name] != entry:
+                raise StudioError(409, "asset_exists", "Choose an asset ID that is not already in use.")
+            if request.name not in assets:
+                self.workspace._save(project, {**project.document.value, "assets": {**assets, request.name: entry}})
+            return self.get(project_id, episode_id)
 
     def import_script(self, project_id: str, episode_id: str, request: ScriptImport) -> ImportedScript:
         project = self._open(project_id)
