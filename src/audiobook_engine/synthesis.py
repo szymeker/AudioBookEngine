@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from hashlib import sha256
 from io import BytesIO
 
+from audiobook_engine.script import SoundEffect
+
 
 def canonical_json(value: dict) -> str:
     return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
@@ -25,6 +27,15 @@ class SynthesisRequest:
     @property
     def fingerprint(self) -> str:
         return fingerprint(self.payload)
+
+    @classmethod
+    def for_effect(cls, effect: SoundEffect) -> "SynthesisRequest":
+        body = effect.model_dump(exclude={"duration_ms", "output_format"})
+        body["duration_seconds"] = effect.duration_ms / 1000
+        return cls(canonical_json({
+            "provider": "elevenlabs", "kind": "sound_effect", "body": body,
+            "request_format": effect.output_format,
+        }))
 
     @classmethod
     def for_line(cls, plan: dict, event: dict) -> "SynthesisRequest | None":

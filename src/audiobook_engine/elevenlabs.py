@@ -32,13 +32,24 @@ class ProviderError(TakeError):
 
 
 @dataclass(frozen=True)
-class SpeechSubmission:
+class AudioSubmission:
     path: str
     body: bytes
     output_format: str
 
     @classmethod
-    def prepare(cls, request: SynthesisRequest) -> "SpeechSubmission":
+    def for_effect(cls, request: SynthesisRequest) -> "AudioSubmission":
+        payload = json.loads(request.payload)
+        output_format = payload["request_format"]
+        query = urlencode({"output_format": output_format})
+        return cls(
+            f"/v1/sound-generation?{query}",
+            json.dumps(payload["body"], ensure_ascii=False).encode("utf-8"),
+            output_format,
+        )
+
+    @classmethod
+    def for_speech(cls, request: SynthesisRequest) -> "AudioSubmission":
         payload = json.loads(request.payload)
         voice = payload["voice"]
         if not re.fullmatch(r"[A-Za-z0-9_-]+", voice):
@@ -81,7 +92,7 @@ class SpeechSubmission:
 
 
 @dataclass(frozen=True)
-class SpeechResponse:
+class AudioResponse:
     audio: bytes
     usage: ProviderUsage
 
@@ -110,7 +121,7 @@ class ElevenLabsProvider:
             raise TakeError("Set ELEVENLABS_API_KEY to a valid ElevenLabs API key.")
         self._key = key
 
-    def generate(self, submission: SpeechSubmission) -> SpeechResponse:
+    def generate(self, submission: AudioSubmission) -> AudioResponse:
         usage = ProviderUsage()
         try:
             # HTTPSConnection uses the fixed origin and issues one POST without redirects or retries.
@@ -136,4 +147,4 @@ class ElevenLabsProvider:
                         raise ProviderError("ElevenLabs returned incomplete or oversized audio.", usage)
         except (OSError, http.client.HTTPException, ValueError):
             raise ProviderError("ElevenLabs connection failed or returned an invalid response.", usage) from None
-        return SpeechResponse(audio, usage)
+        return AudioResponse(audio, usage)

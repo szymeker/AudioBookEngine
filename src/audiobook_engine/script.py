@@ -197,8 +197,34 @@ class SynthesisBudget(StrictModel):
     max_variants_per_line: Annotated[int, Field(gt=0)] | None = None
 
 
+SoundEffectModel = Literal["eleven_text_to_sound_v2", "eleven_text_to_sound_v3"]
+
+
+class SoundEffectRate(StrictModel):
+    as_of: Annotated[date, Field(strict=False)]
+    credits_per_second: RateAmount
+
+
+class SoundEffect(StrictModel):
+    model_config = ConfigDict(frozen=True, revalidate_instances="always")
+
+    text: NonBlank
+    duration_ms: Annotated[int, Field(ge=500, le=30_000)]
+    model_id: SoundEffectModel = "eleven_text_to_sound_v2"
+    prompt_influence: Annotated[float, Field(ge=0, le=1)] = 0.3
+    loop: bool = False
+    output_format: Literal["mp3_44100_128", "wav_24000", "wav_44100", "wav_48000"] = "mp3_44100_128"
+
+
 class Asset(StrictModel):
-    path: FilePath
+    path: FilePath | None = None
+    sound_effect: SoundEffect | None = None
+
+    @model_validator(mode="after")
+    def check_source(self) -> "Asset":
+        if (self.path is None) == (self.sound_effect is None):
+            raise ValueError("specify exactly one of path or sound_effect")
+        return self
 
 
 class Room(StrictModel):
@@ -228,6 +254,7 @@ class ProjectSettings(StrictModel):
     episode_titles: dict[Identifier, NonBlank] = Field(default_factory=dict)
     mode: ProductionMode = "manual"
     synthesis: SynthesisSettings | None = None
+    sound_effect_rates: dict[SoundEffectModel, SoundEffectRate] = Field(default_factory=dict)
     budget: SynthesisBudget | None = None
     cast: dict[Identifier, Character] = Field(default_factory=dict)
     emotions: dict[Identifier, Emotion] = Field(default_factory=dict)

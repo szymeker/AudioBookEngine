@@ -5,10 +5,11 @@ from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass
 from decimal import ROUND_CEILING, Decimal
+from hashlib import file_digest
 from pathlib import Path
 
 from audiobook_engine.compiler import Compilation
-from audiobook_engine.elevenlabs import ElevenLabsProvider, ProviderError, SpeechSubmission
+from audiobook_engine.elevenlabs import AudioSubmission, ElevenLabsProvider, ProviderError
 from audiobook_engine.spend import SpendRequest, SpendTotals
 from audiobook_engine.take_library import Take, TakeError, TakeLibrary
 from audiobook_engine.takes import Line, Resolution, TakeSession
@@ -58,9 +59,7 @@ class Estimate:
 
     @property
     def remaining(self) -> int | None:
-        if self.budget is None:
-            return None
-        return max(0, self.budget - self.usage.settled_credits - self.usage.held_credits)
+        return self.usage.remaining(self.budget)
 
 
 @dataclass(frozen=True)
@@ -79,7 +78,7 @@ def estimate_synthesis(
 def _estimate(
     session: TakeSession, plan: dict, *, character: str | None, line_id: str | None, variants: int,
 ) -> Estimate:
-    if variants < 1:
+    if type(variants) is not int or variants < 1:
         raise TakeError("Request at least one variant.")
     if character is not None and line_id is not None:
         raise TakeError("Choose either a character or a line.")
@@ -139,23 +138,35 @@ def _paid_lock(root: Path):
         yield
 
 
-def _check_budget(estimate: Estimate, max_credits: int) -> None:
-    if max_credits < 1:
-        raise TakeError("Paid synthesis requires a positive run cap (--max-credits).")
-    if estimate.unresolved:
-        pending = ", ".join(f"{row.episode} request {row.id}" for row in estimate.unresolved)
+@contextmanager
+def paid_run(root: Path):
+    with _paid_lock(root):
+        with TakeLibrary.open(root) as library:
+            library.spend.discard_unsent()
+        try:
+            yield
+        finally:
+            with TakeLibrary.open(root) as library:
+                library.spend.discard_unsent()
+
+
+def check_budget(
+    *, credits: int | None, remaining: int | None, unresolved: tuple[SpendRequest, ...], max_credits: int,
+) -> None:
+    if type(max_credits) is not int or max_credits < 1:
+        raise TakeError("Paid synthesis requires a positive integer run cap (--max-credits).")
+    if unresolved:
+        pending = ", ".join(f"{row.episode} request {row.id}" for row in unresolved)
         raise TakeError(f"Reconcile outstanding synthesis before spending again: {pending}.")
-    if estimate.credits is None:
+    if credits is None:
         raise TakeError("Configure a dated rate for the synthesis model before spending.")
-    if estimate.remaining is None or estimate.variant_limit is None:
-        raise TakeError("Configure an episode credit cap and max_variants_per_line before spending.")
-    if any(job.variants > estimate.variant_limit for job in estimate.jobs):
-        raise TakeError(f"Requested variants exceed the limit of {estimate.variant_limit} per line.")
-    if estimate.credits > min(max_credits, estimate.remaining):
+    if remaining is None:
+        raise TakeError("Configure an episode credit cap before spending.")
+    if credits > min(max_credits, remaining):
         raise TakeError(
-            f"Estimated {estimate.credits} credits exceed the available limit "
-            f"of {min(max_credits, estimate.remaining)} (run cap {max_credits}, "
-            f"episode remaining {estimate.remaining})."
+            f"Estimated {credits} credits exceed the available limit "
+            f"of {min(max_credits, remaining)} (run cap {max_credits}, "
+            f"episode remaining {remaining})."
         )
 
 
@@ -164,9 +175,7 @@ def run_paid_synthesis(
     line_id: str | None = None, variants: int = 1, report: Callable[[Estimate], None] | None = None,
 ) -> PaidGeneration:
     root = compilation.project_root
-    with _paid_lock(root):
-        with TakeSession.open(compilation) as session:
-            session.library.spend.discard_unsent()
+    with paid_run(root):
         with TakeSession.open(compilation) as session:
             estimate = _estimate(session, compilation.plan, character=character, line_id=line_id, variants=variants)
             errors = [
@@ -186,8 +195,15 @@ def run_paid_synthesis(
                 return PaidGeneration((), 0)
             if session.synthesis["provider"] != "elevenlabs":
                 raise TakeError("Set synthesis.provider to elevenlabs for paid generation.")
-            _check_budget(estimate, max_credits)
-            prepared = [(job, SpeechSubmission.prepare(job.line.request)) for job in estimate.jobs]
+            check_budget(
+                credits=estimate.credits, remaining=estimate.remaining, unresolved=estimate.unresolved,
+                max_credits=max_credits,
+            )
+            if estimate.variant_limit is None:
+                raise TakeError("Configure max_variants_per_line before spending.")
+            if any(job.variants > estimate.variant_limit for job in estimate.jobs):
+                raise TakeError(f"Requested variants exceed the limit of {estimate.variant_limit} per line.")
+            prepared = [(job, AudioSubmission.for_speech(job.line.request)) for job in estimate.jobs]
             provider = ElevenLabsProvider()
             reservations = []
             for job, submission in prepared:
@@ -197,23 +213,24 @@ def run_paid_synthesis(
                         line.episode, line.id, line.request.fingerprint, line.request.payload,
                         job.credits_per_variant, estimate.rate["as_of"],
                     )
-                    reservations.append((request_id, job, submission))
+                    reservations.append((request_id, submission))
 
-        try:
-            if report:
-                report(estimate)
-            results = [_submit(root, provider, *reservation) for reservation in reservations]
-            return PaidGeneration(tuple(take for take, _ in results), sum(credits for _, credits in results))
-        finally:
-            with TakeLibrary.open(root) as library:
-                library.spend.discard_unsent()
+        if report:
+            report(estimate)
+        results = [submit_reserved(compilation, provider, *reservation) for reservation in reservations]
+        return PaidGeneration(tuple(take for take, _ in results), sum(credits for _, credits in results))
 
 
-def _submit(
-    root: Path, provider: ElevenLabsProvider, request_id: int, job: PlannedSpeech, submission: SpeechSubmission,
+def submit_reserved(
+    compilation: Compilation, provider: ElevenLabsProvider, request_id: int, submission: AudioSubmission,
 ) -> tuple[Take, int]:
+    root = compilation.project_root
+    for name, expected in compilation.plan["input_hashes"].items():
+        with (root / name).open("rb") as source:
+            if file_digest(source, "sha256").hexdigest() != expected:
+                raise TakeError(f"{name} changed after compilation. Refresh the estimate before spending.")
     with TakeLibrary.open(root) as library:
-        library.spend.submit(request_id)
+        request = library.spend.submit(request_id)
     try:
         try:
             response = provider.generate(submission)
@@ -225,20 +242,19 @@ def _submit(
         with TakeLibrary.open(root) as library:
             library.spend.record_response(request_id, credits, response.usage.request_id)
 
-        line = job.line
         audio = response.wav(submission.output_format)
-        matches = credits == job.credits_per_variant
+        matches = credits == request.estimated_credits
         with TakeLibrary.open(root) as library:
             take = library.store(
-                line.episode, line.id, "synthesis", line.request.fingerprint, audio,
-                request_json=line.request.payload,
+                request.episode, request.line_id, "synthesis", request.fingerprint, audio,
+                request_json=request.request_json,
             )
             library.spend.save_result(request_id, take.id, credits if matches else None)
         if credits is None or not matches:
             reported = "no credit usage" if credits is None else f"{credits} credits"
-            raise TakeError(f"Provider reported {reported}; estimated {job.credits_per_variant}. Saved take {take.id}.")
+            raise TakeError(f"Provider reported {reported}; estimated {request.estimated_credits}. Saved take {take.id}.")
     except (TakeError, OSError) as exc:
-        raise TakeError(f"{job.line.id}, request {request_id}: {exc} Reconcile the request before continuing.") from None
+        raise TakeError(f"{request.line_id}, request {request_id}: {exc} Reconcile the request before continuing.") from None
     return take, credits
 
 
@@ -250,7 +266,7 @@ def pending_synthesis(root: Path, episode: str) -> tuple[SpendRequest, ...]:
 def reconcile_synthesis(
     root: Path, episode: str, request_id: int, confirmed_credits: int, audio: bytes | None = None,
 ) -> int | None:
-    if not 0 <= confirmed_credits < 10**15:
+    if type(confirmed_credits) is not int or not 0 <= confirmed_credits < 10**15:
         raise TakeError("Confirmed credits must be a nonnegative amount below 10^15.")
     with _paid_lock(root), TakeLibrary.open(root) as library:
         library.spend.discard_unsent()

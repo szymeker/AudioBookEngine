@@ -170,6 +170,63 @@ Without `--max-credits`, `generate` and `retake` print the same offline estimate
 
 Paid commands read `ELEVENLABS_API_KEY` from the process environment. The full estimate must fit both the run cap and the remaining episode budget before the first call. The variant limit applies per line per run. Retakes create candidates while preserving the line's selection and approval. Cues marked `required_recording` stay in the local recording workflow.
 
+### Generate and reuse sound effects
+
+Use a project asset with either a local `path` or a `sound_effect` request. Existing local files are never replaced. The example uses an existing `footsteps` asset ID. Merge these keys into `project.yaml`, keeping the rest of the cast, assets and budget. Replace the three placeholders with verified values for your account.
+
+```yaml
+mode: hybrid
+assets:
+  footsteps:
+    sound_effect:
+      text: "Three distinct footsteps on a wooden floor, dry, no voices."
+      duration_ms: 1200
+      model_id: eleven_text_to_sound_v2
+      prompt_influence: 0.3
+      loop: false
+      output_format: mp3_44100_128
+sound_effect_rates:
+  eleven_text_to_sound_v2:
+    as_of: "YYYY-MM-DD"
+    credits_per_second: "ACCOUNT_RATE"
+budget:
+  episode_max_credits:
+    DEMO: APPROVED_EPISODE_CREDITS
+```
+
+Reference the asset from an `sfx` or `ambience` cue in `production.yaml`. The engine requires an explicit request duration of 500–30,000 ms for cost estimation. The last four request fields above show their defaults. The adapter also supports `eleven_text_to_sound_v3` and `wav_24000`, `wav_44100` or `wav_48000` where available. Confirm the [ElevenLabs sound effects options](https://elevenlabs.io/docs/api-reference/text-to-sound-effects/convert) and [account rate](https://elevenlabs.io/pricing) before spending.
+
+The asset's `loop` asks for a seamless source. The cue's `loop` and `duration_ms` control playback independently. Leave the cue duration unset to play the full returned audio. A non-looping cue with a duration still requires an exact frame match.
+
+```bash
+./audiobook sfx estimate DEMO footsteps
+./audiobook sfx generate DEMO footsteps --max-credits "${RUN_CREDITS:?set an approved run cap}"
+./audiobook sfx fetch DEMO footsteps
+./audiobook sfx list
+```
+
+Only `sfx generate` with a positive cap can submit an effect. Without the cap it prints the estimate. A cache miss requires hybrid or automatic mode, `ELEVENLABS_API_KEY`, a dated rate for the chosen effect model and an episode budget. Speech and effects share the lock, reservations and budget. Each estimate rounds up to whole credits. Actual charges can differ. The [recovery workflow](#recover-an-interrupted-request) applies to both.
+
+`sfx fetch` verifies the checksum and prints the absolute WAV path. Missing or corrupt audio returns a nonzero exit code. `sfx list` shows the project inventory, including older versions. The request fingerprint covers the exact prompt, duration, model, loop, influence, format and provider. Reusing the request across cues or episodes costs zero credits. The original episode keeps the charge. The engine saves request metadata in SQLite and stores validated WAVs in `.audiobook/takes/`. Keep that directory with the database when backing up. Record rights for the stored WAV hash before release.
+
+Python callers can pass an asset ID used by the episode or a `SoundEffect` value directly. The following example only reads the estimate and cache.
+
+```python
+from audiobook_engine.compiler import compile_script
+from audiobook_engine.script import SoundEffect
+from audiobook_engine.sound_effects import estimate_sound_effect, fetch_sound_effect, generate_sound_effect
+
+episode = compile_script("DEMO")  # Uses AUDIOBOOK_PROJECT
+effect = SoundEffect(text="Three distinct footsteps on a wooden floor, dry, no voices.", duration_ms=1200)
+estimate = estimate_sound_effect(episode, effect)
+print(estimate.credits, estimate.remaining)
+take = fetch_sound_effect(episode, effect)
+if take:
+    print(episode.project_root / take.path)
+```
+
+After explicit approval, call `generate_sound_effect(episode, effect, max_credits=approved_cap)` for a verified `Take`. A programmatic request leaves YAML untouched. Give an asset the same settings to use it in a mix. Recompile for the latest cue resolutions before inspecting the plan. Render, build and release always compile afresh and never submit provider requests.
+
 ### Recover an interrupted request
 
 Each request is recorded in `.audiobook/state.sqlite3` before submission. A timeout, process crash, unusable response or usage discrepancy stops the batch. Submitted requests hold their estimated credits or the higher reported amount until reconciled, and further paid runs in the project are blocked. The next paid or reconciliation operation can release reservations that were never submitted.

@@ -62,7 +62,8 @@ def _linear_gain(db: float, field: str) -> float:
 def _clip_for_event(
     event: dict, path: Path, start: int, decoded: dict[tuple[Path, str | None], _DecodedAudio],
 ) -> tuple[Clip, str]:
-    audio = _decode(path, event.get("take", {}).get("sha256"), decoded)
+    stored = event.get("take") or event.get("sound_effect")
+    audio = _decode(path, stored["sha256"] if stored else None, decoded)
     source_frames = len(audio.samples)
     frames = source_frames
     duration_ms = event.get("duration_ms")
@@ -140,7 +141,7 @@ def schedule_episode(compilation: Compilation) -> tuple[dict, list[Clip]]:
                     ) * FRAMES_PER_MS
                 try:
                     if media is None:
-                        raise PreviewError(event["take_issue"])
+                        raise PreviewError(event.get("asset_issue") or event["take_issue"])
                     path = (compilation.project_root / media).resolve()
                     if start < 0:
                         raise PreviewError(f"anchor starts before frame zero ({start})")
@@ -173,6 +174,9 @@ def schedule_episode(compilation: Compilation) -> tuple[dict, list[Clip]]:
                 if take:
                     entry["character"] = event["character"]
                     entry["take"] = take
+                if "sound_effect" in event:
+                    entry["asset"] = event["asset"]
+                    entry["sound_effect"] = event["sound_effect"]
                 if kind == "recording":
                     entry["transcript"] = event["transcript"]
 

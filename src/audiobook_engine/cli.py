@@ -14,11 +14,14 @@ from audiobook_engine.paid_synthesis import (
 )
 from audiobook_engine.project import PROJECT_ENV, ProjectError, find_project_manifest, load_project
 from audiobook_engine.script_input import ScriptError
+from audiobook_engine.sound_effects import estimate_sound_effect, fetch_sound_effect, generate_sound_effect
 from audiobook_engine.synthesis import FakeProvider
-from audiobook_engine.take_library import TakeError
+from audiobook_engine.take_library import TakeError, TakeLibrary
 from audiobook_engine.takes import Generation, TakeSession
 
 app = typer.Typer(help="Local audiobook production tools.", no_args_is_help=True)
+sfx = typer.Typer(help="Estimate, generate or fetch a sound effect by asset ID.", no_args_is_help=True)
+app.add_typer(sfx, name="sfx")
 FakeOption = Annotated[bool, typer.Option("--fake", help="Use the offline test provider to create synthetic tones.")]
 OptionalLine = Annotated[str | None, typer.Argument(help="Dialogue line ID.")]
 CharacterOption = Annotated[str | None, typer.Option(help="Only consider dialogue for this character ID.")]
@@ -121,6 +124,8 @@ def validate(context: typer.Context, episode: str) -> None:
         typer.echo(f"Takes needed for {', '.join(missing)}")
     for diagnostic in compilation.plan["take_warnings"] + compilation.plan["take_errors"]:
         _warn(diagnostic)
+    for cue, issue in compilation.plan.get("effect_errors", {}).items():
+        _warn(f"{cue}: {issue}")
 
 
 @app.command()
@@ -385,6 +390,53 @@ def retake(
         _report_generation(result)
     else:
         _synthesize(context, episode, max_credits, line_id=line_id, variants=variants)
+
+
+@sfx.command("list")
+def list_effects(context: typer.Context) -> None:
+    """List stored effects across episodes, including previous prompt revisions."""
+    with _take_errors(), TakeLibrary.open(load_project(context.obj).root) as library:
+        for take in library.sound_effects():
+            typer.echo(f"{take.id} {take.episode} {take.line_id} {library.root / take.path}")
+
+
+@sfx.command("estimate")
+def estimate_effect(context: typer.Context, episode: str, asset: str) -> None:
+    """Check the local cache, dated rate and shared episode budget offline."""
+    with _take_errors():
+        result = estimate_sound_effect(compile_script(episode, context.obj), asset)
+    typer.echo(f"{asset}: {result.effect.model_id}, {result.effect.duration_ms} ms")
+    if result.rate:
+        typer.echo(f"Rate dated {result.rate['as_of']}: {result.rate['credits_per_second']} credits per second.")
+    if result.cached:
+        typer.echo(f"Cached take {result.cached.id}")
+    typer.echo(f"Estimated credits: {result.credits if result.credits is not None else 'unknown (missing model rate)'}")
+    typer.echo(f"Episode credits remaining: {result.remaining if result.remaining is not None else 'cap needed'}")
+    for row in result.unresolved:
+        _warn(f"{row.episode} {row.line_id}: reconcile synthesis request {row.id}.")
+
+
+@sfx.command("generate")
+def generate_effect(context: typer.Context, episode: str, asset: str, max_credits: CreditCap = None) -> None:
+    """Print an estimate, or authorize one cache miss with --max-credits."""
+    if max_credits is None:
+        estimate_effect(context, episode, asset)
+        return
+    with _take_errors():
+        compilation = compile_script(episode, context.obj)
+        take = generate_sound_effect(compilation, asset, max_credits=max_credits)
+    typer.echo(compilation.project_root / take.path)
+
+
+@sfx.command("fetch")
+def fetch_effect(context: typer.Context, episode: str, asset: str) -> None:
+    """Print the verified local WAV path without contacting ElevenLabs."""
+    with _take_errors():
+        compilation = compile_script(episode, context.obj)
+        take = fetch_sound_effect(compilation, asset)
+        if take is None:
+            raise TakeError(f"No cached sound effect for {asset!r}.")
+    typer.echo(compilation.project_root / take.path)
 
 
 @app.command()

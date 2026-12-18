@@ -33,6 +33,11 @@ class SpendTotals:
     held_credits: int
     estimated_credits: int = 0
 
+    def remaining(self, budget: int | None) -> int | None:
+        if budget is None:
+            return None
+        return max(0, budget - self.settled_credits - self.held_credits)
+
 
 @dataclass(frozen=True)
 class SpendRequest:
@@ -46,6 +51,10 @@ class SpendRequest:
     reported_credits: int | None
     provider_request_id: str | None
     take_id: int | None
+
+    @classmethod
+    def from_row(cls, row: sqlite3.Row) -> "SpendRequest":
+        return cls(**{field: row[field] for field in cls.__dataclass_fields__})
 
 
 class SpendLedger:
@@ -75,7 +84,7 @@ class SpendLedger:
             sql += " AND episode = ?"
             params = (episode,)
         rows = self._db.execute(sql + " ORDER BY id", params)
-        return tuple(SpendRequest(**{field: row[field] for field in SpendRequest.__dataclass_fields__}) for row in rows)
+        return tuple(SpendRequest.from_row(row) for row in rows)
 
     def reserve(
         self, episode: str, line_id: str, fingerprint: str, request_json: str, credits: int, rate_date: str,
@@ -90,7 +99,7 @@ class SpendLedger:
     def discard_unsent(self) -> None:
         self._db.execute("DELETE FROM synthesis_spend WHERE status = 'reserved'")
 
-    def submit(self, request_id: int) -> None:
+    def submit(self, request_id: int) -> SpendRequest:
         cursor = self._db.execute(
             """UPDATE synthesis_spend SET status = 'submitted', submitted_at = CURRENT_TIMESTAMP
             WHERE id = ? AND status = 'reserved'""",
@@ -98,6 +107,9 @@ class SpendLedger:
         )
         if cursor.rowcount != 1:
             raise RuntimeError("The paid request has no active reservation.")
+        return SpendRequest.from_row(self._db.execute(
+            "SELECT * FROM synthesis_spend WHERE id = ?", (request_id,),
+        ).fetchone())
 
     def record_response(self, request_id: int, credits: int | None, provider_request_id: str | None) -> None:
         self._db.execute(

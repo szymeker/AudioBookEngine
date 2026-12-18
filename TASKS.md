@@ -82,6 +82,7 @@ The [working script](fixtures/Funiu_TRAILER_AudiobookEngine_v1/episodes/TRAILER/
 - [x] **06.3** Connect ElevenLabs to `generate` and `retake`. Test character filtering, three variants, required recordings and credential redaction with a fake service.
 - [x] **06.4** Reserve credits transactionally and save validated audio atomically. Simulate a crash after submission and verify recovery makes no duplicate request.
 - [x] **06.5** Document the [optional live test](README.md#optional-one-line-polish-smoke-test) for one Polish line, covering account terms, model, voice, rates and explicit spending approval. Keep routine tests offline.
+- [x] **06.6** Add [ElevenLabs sound effects](README.md#generate-and-reuse-sound-effects) with offline lookup, immutable WAVs and the shared speech budget. Verified generation against a simulated HTTP service, reuse across episodes and restores, recovery, corruption detection and release provenance. Live account verification remains optional.
 
 ## 07 Prologue
 
@@ -108,6 +109,8 @@ The [runnable synthetic prologue](README.md#try-the-synthetic-prologue) also pas
 - [x] **09.5** Restored a test episode and its take state into a clean workspace. The offline rebuild reproduced the build ID, timeline, transcript, and every decoded master sample with the same tool versions.
 
 ## 10 Web studio
+
+See the [backend review](docs/backend-review.md) for the engine entry points, verified behavior and open integration risks.
 
 ### 10a Project library · 1–2 days
 

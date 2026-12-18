@@ -109,6 +109,13 @@ class TakeLibrary:
     def cached(self, fingerprint: str) -> Take | None:
         return self._find("origin = 'synthesis' AND fingerprint = ?", (fingerprint,))
 
+    def sound_effects(self) -> tuple[Take, ...]:
+        """List generated effects across the project, including earlier prompt revisions."""
+        rows = self._db.execute(
+            "SELECT * FROM takes WHERE origin = 'synthesis' AND line_id GLOB 'sfx:*' ORDER BY id"
+        )
+        return tuple(self._take(row) for row in rows)
+
     def override(self, episode: str, line_id: str, checksum: str) -> Take | None:
         return self._find(
             "origin = 'override' AND episode = ? AND line_id = ? AND sha256 = ?",

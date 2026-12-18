@@ -92,7 +92,7 @@ Use the same take resolver in estimation, generation and rendering. Choose a pro
 
 ## 5. Operator workflow
 
-Proposed commands, shown from the engine directory. Only `generate` and `retake` with an explicit spending limit can make paid requests. Without the flag they show an estimate. `build` combines validation, local rendering and preview checks. If takes are missing, it prints the missing IDs and estimate and stops.
+Proposed commands, shown from the engine directory. Only `generate`, `retake` and `sfx generate` with an explicit spending limit can make paid requests. Without the flag they show an estimate. `build` combines validation, local rendering and preview checks. If takes are missing, it prints the missing IDs and estimate and stops.
 
 ```bash
 export AUDIOBOOK_PROJECT="$HOME/Documents/ChatGPT/Audiobooki/project.yaml"
@@ -160,4 +160,4 @@ For the bathroom experiment, compare the pre-rendered pair with a single dry rec
 
 Implement 01–03 as the first working slice. Create a temporary project and generate the four fixture WAVs in tests before implementing the scheduler. No pilot assets or credentials are needed. For 04, inventory the approved trailer script, signature, knock pair, rustle and four voices. Record missing items explicitly. Keep synthetic fixtures out of release packages.
 
-Keep application functions independent of terminal prompts from step 01 so the web studio can reuse them. Defer speech-to-text comparison, automatic effect generation and publishing integrations until the pilot reviews show which manual tasks still take the most time.
+Keep application functions independent of terminal prompts from step 01 so the web studio can reuse them. [Explicit effect generation](README.md#generate-and-reuse-sound-effects) is available before the studio. Defer speech-to-text comparison, automatic generation during production and publishing integrations until the pilot reviews show which manual tasks still take the most time.

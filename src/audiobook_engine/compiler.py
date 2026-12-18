@@ -49,6 +49,9 @@ def _load_workspace(episode: str, selection: str | Path | None) -> _Workspace:
         if room.impulse_response not in settings.assets:
             location = manifest.location("rooms", name, "impulse_response")
             raise ScriptError(f"{location}: unknown impulse response asset {room.impulse_response!r}")
+        if settings.assets[room.impulse_response].path is None:
+            location = manifest.location("rooms", name, "impulse_response")
+            raise ScriptError(f"{location}: a room impulse response requires a local asset path")
     if episode not in settings.episodes:
         raise ScriptError(f"{manifest.location('episodes')}: unknown episode {episode!r}")
     project = Project(path, manifest.value)
@@ -133,6 +136,9 @@ def _check_references(
                 references = [("environment", event.environment, environments)]
             elif isinstance(event, MediaEvent):
                 references = [("asset", event.asset, settings.assets)]
+                asset = settings.assets.get(event.asset)
+                if asset and asset.sound_effect and event.type == "music":
+                    errors.append(f"{event_at}: generated effects require an sfx or ambience cue")
                 if event.track:
                     location = document.location(*path, "track")
                     if event.track not in tracks:
@@ -213,6 +219,10 @@ def compile_script(episode: str, project: str | Path | None = None) -> Compilati
     plan["title"] = workspace.settings.episode_titles.get(episode, script.title)
     if workspace.settings.synthesis:
         plan["synthesis"] = workspace.settings.synthesis.model_dump(mode="json")
+    if workspace.settings.sound_effect_rates:
+        plan["sound_effect_rates"] = {
+            model: rate.model_dump(mode="json") for model, rate in workspace.settings.sound_effect_rates.items()
+        }
     if workspace.settings.budget:
         plan["budget"] = workspace.settings.budget.model_dump(mode="json")
     if workspace.settings.release:
@@ -249,9 +259,12 @@ def compile_script(episode: str, project: str | Path | None = None) -> Compilati
                 planned["track"] = event.track or ("effects" if event.type == "sfx" else event.type)
                 active_tracks[planned["track"]] = track_kinds[planned["track"]]
                 asset = workspace.settings.assets[event.asset]
-                location = workspace.manifest.location("assets", event.asset, "path")
-                asset_path = _resolve_path(workspace.project, asset.path, location)
-                planned["asset_path"] = workspace.relative(asset_path)
+                if asset.sound_effect:
+                    plan.setdefault("sound_effects", {})[event.asset] = asset.sound_effect.model_dump(mode="json")
+                else:
+                    location = workspace.manifest.location("assets", event.asset, "path")
+                    asset_path = _resolve_path(workspace.project, asset.path, location)
+                    planned["asset_path"] = workspace.relative(asset_path)
             elif isinstance(event, EnvironmentChange):
                 environments.add(event.environment)
         if source:
@@ -275,10 +288,12 @@ def compile_script(episode: str, project: str | Path | None = None) -> Compilati
 
 def compile_episode(episode: str, project: str | Path | None = None) -> Compilation:
     """Compile and annotate the plan with the current local take resolution."""
+    from audiobook_engine.sound_effects import resolve_sound_effects
     from audiobook_engine.takes import resolve_plan
 
     compilation = compile_script(episode, project)
     resolve_plan(compilation)
+    resolve_sound_effects(compilation)
     return compilation
 
 
