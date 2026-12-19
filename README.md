@@ -208,6 +208,8 @@ budget:
 
 Reference the asset from an `sfx` or `ambience` cue in `production.yaml`. The engine requires an explicit request duration of 500–30,000 ms for cost estimation. The last four request fields above show their defaults. The adapter also supports `eleven_text_to_sound_v3` and `wav_24000`, `wav_44100` or `wav_48000` where available. Confirm the [ElevenLabs sound effects options](https://elevenlabs.io/docs/api-reference/text-to-sound-effects/convert) and [account rate](https://elevenlabs.io/pricing) before spending.
 
+In Studio, use **Generate effect** on a sound effect or ambience cue to enter a prompt, review credits, and attach the generated audio. [Studio sound-effect workflow and API](docs/studio-api.md#import-and-audition-audio)
+
 The asset's `loop` asks for a seamless source. The cue's `loop` and `duration_ms` control playback independently. Leave the cue duration unset to play the full returned audio. A non-looping cue with a duration still requires an exact frame match.
 
 ```bash
@@ -217,7 +219,7 @@ The asset's `loop` asks for a seamless source. The cue's `loop` and `duration_ms
 ./audiobook sfx list
 ```
 
-Only `sfx generate` with a positive cap can submit an effect. Without the cap it prints the estimate. A cache miss requires hybrid or automatic mode, `ELEVENLABS_API_KEY`, a dated rate for the chosen effect model and an episode budget. Speech and effects share the lock, reservations and budget. Each estimate rounds up to whole credits. Actual charges can differ. The [recovery workflow](#recover-an-interrupted-request) applies to both.
+At the command line, pass a positive cap to `sfx generate` to authorize an effect. Omitting the cap prints the estimate. A cache miss requires hybrid or automatic mode, `ELEVENLABS_API_KEY`, a dated rate for the chosen effect model and an episode budget. Speech and effects share the lock, reservations and budget. Each estimate rounds up to whole credits. Actual charges can differ. The [recovery workflow](#recover-an-interrupted-request) applies to both.
 
 `sfx fetch` verifies the checksum and prints the absolute WAV path. Missing or corrupt audio returns a nonzero exit code. `sfx list` shows the project inventory, including older versions. The request fingerprint covers the exact prompt, duration, model, loop, influence, format and provider. Reusing the request across cues or episodes costs zero credits. The original episode keeps the charge. The engine saves request metadata in SQLite and stores validated WAVs in `.audiobook/takes/`. Keep that directory with the database when backing up. Record rights for the stored WAV hash before release.
 

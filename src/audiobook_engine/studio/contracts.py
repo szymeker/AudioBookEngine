@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, StringConstraints, model_validator
 
-from audiobook_engine.script import Identifier, NonBlank, ProductionMode, SHA256, StrictModel
+from audiobook_engine.script import Identifier, NonBlank, ProductionMode, SHA256, SoundEffect, StrictModel
 
 ProjectID = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 MediaID = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}$")]
@@ -111,6 +111,7 @@ class ScriptOptions(StrictModel):
     emotions: list[str]
     environments: list[str]
     assets: list[str]
+    sound_effects: list[str]
 
 
 class ImportedScript(StrictModel):
@@ -141,6 +142,28 @@ class RegisterAsset(StrictModel):
 
 
 TakeID = Annotated[int, Field(gt=0, lt=2**53)]
+
+
+class EffectRequest(RevisionRequest):
+    name: Identifier
+    sound_effect: SoundEffect | None = None
+
+
+class EffectGeneration(EffectRequest):
+    max_credits: Annotated[int, Field(ge=0, lt=2**53)]
+
+
+class EffectQuote(StrictModel):
+    sound_effect: SoundEffect
+    credits: int | None
+    remaining: int | None
+    take_id: TakeID | None
+    issue: str | None
+
+
+class GeneratedEffect(StrictModel):
+    take_id: TakeID
+    script: EpisodeScript
 
 
 class TakeChange(RevisionRequest):

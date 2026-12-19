@@ -18,6 +18,8 @@ Save dialogue or recording cues, then open **Takes** on a cue to **Import voice 
 
 Choose a WAV or MP3 file from **Assets → Add asset** or from the audio picker on a sound effect, ambience or music cue. Studio converts MP3s to WAV on import. Importing from a cue also selects the asset in the draft. Save the script to attach the asset. Open **Mix settings** to adjust gain, delay and fades. Choose **Overlay** under **Playback** to layer a cue with another sound, then set the anchor cue, anchor point and offset if needed.
 
+In a hybrid or automatic episode, select **Generate effect** on a sound effect or ambience cue. Enter a new asset ID, sound prompt and duration, or choose an existing generated effect. Select **Estimate effect** to see the cost and remaining episode budget, then authorize the credits to generate the audio. Studio selects the asset on the cue and gives you a WAV preview. Save the script to attach it. New effects appear in the episode's Assets group. Identical cached audio can be reused for zero credits. Paid generation uses the same server credential and episode budget as speech. [Sound-effect rate configuration](../README.md#generate-and-reuse-sound-effects)
+
 **Load scene waveform** plays the saved scene mix. Select a cue marker or seek on the waveform to find its script cue. Use **Seek waveform** on a script cue to move playback back to its start. The audition lists any unavailable cues it skipped. Keep the project's `.audiobook/` directory when moving or backing up the project. It contains the take database, take WAVs and imported assets referenced by the script.
 
 In hybrid and automatic projects, use **Review generation** for missing dialogue or **Review retake** for alternatives to a line. Studio shows the planned lines, estimated credits, any configured monetary price and the remaining episode budget. Enter a run cap and use **Generate** or **Retake** to authorize that review. The server checks the current script, dated rate, episode budget and variant limit again before submitting. One review can start at most one run. Refreshing Studio during a run reconnects to its status. **Cancel synthesis** stops pending requests and preserves completed takes and any unresolved spend. Provider credentials stay in the local server's environment.
@@ -91,6 +93,8 @@ All routes below are relative to `/api/v1`.
 | `POST /projects/{project_id}/media` | Raw `audio/wav` or `audio/mpeg` body | `201` with media ID, stored WAV size, frames, channels, sample rate and `Location` |
 | `GET /projects/{project_id}/media/{media_id}` | Optional `Range` header | Staged WAV bytes |
 | `POST /projects/{project_id}/episodes/{episode_id}/audio/assets` | Script `revision`, uploaded `media_id` and asset `name` | Updated script revision and asset choices |
+| `POST /projects/{project_id}/episodes/{episode_id}/audio/effects/estimate` | Script `revision`, asset `name` and `sound_effect` for a new ID | Request settings, credit estimate, remaining episode budget, any cached `take_id` and any generation issue. Runs offline. |
+| `POST /projects/{project_id}/episodes/{episode_id}/audio/effects` | Same fields as the estimate and explicit `max_credits`. Use `0` for cache-only use. | WAV `take_id` and updated `script`. Registers a new asset in the episode namespace. |
 | `GET /projects/{project_id}/episodes/{episode_id}/audio/cues/{cue_id}/takes` | Script `revision` query parameter | Candidate takes, active take and lock state |
 | `POST /projects/{project_id}/episodes/{episode_id}/audio/cues/{cue_id}/takes` | Script `revision` and `action`. For `import`, include `media_id` and `label`. For `select`, include `take_id`. | Updated takes and lock state |
 | `GET /projects/{project_id}/takes/{take_id}` | Optional `Range` header | Take WAV |
@@ -110,3 +114,5 @@ All routes below are relative to `/api/v1`.
 | `GET /projects/{project_id}/episodes/{episode_id}/renders/{job_id}/downloads/{name}` | Optional `Range` header | Individual file from the exported release |
 
 Uploads accept mono or stereo RIFF/WAVE PCM (integer or floating point) and MP3 files up to 64 MiB. Studio converts MP3s to 24-bit PCM WAV at the original sample rate and channel count, with a 512 MiB limit on decoded samples. The server validates uploads and assigns its own filename. Use the takes or asset route to attach a staged upload.
+
+For new sound effects, send `sound_effect` with `text` and `duration_ms` (500–30,000). The API also accepts `model_id`, `prompt_influence`, `loop` and `output_format`. Omit `sound_effect` to use the registered settings for an existing generated asset. Fetch the resulting WAV from the project takes route. Update the cue with the returned script revision to use the asset in a mix.

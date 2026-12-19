@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError } from "./api";
-import type { Cue, EpisodeScript, FieldIssue, Production } from "./api";
+import type { Cue, EffectRequest, EpisodeScript, FieldIssue, Production } from "./api";
 import { AudioEditor } from "./audio-editor";
 import { assetIdFromFilename, ErrorMessage, errorMessage } from "./components";
+import { EffectEditor } from "./effect-editor";
 import { RenderPanel } from "./render-panel";
 import { IssueList, moved, sceneKeys, SceneEditor } from "./script-fields";
 import { SynthesisEditor } from "./synthesis-editor";
@@ -108,6 +109,7 @@ function ScriptEditor({ initial, project, episode, onDirty }: {
   const [conflict, setConflict] = useState<Conflict>();
   const [busy, setBusy] = useState(false);
   const [audioCue, setAudioCue] = useState<Cue>();
+  const [effectCue, setEffectCue] = useState<string>();
   const [waveformCues, setWaveformCues] = useState<string[]>([]);
   const [playingCue, setPlayingCue] = useState<string>();
   const [seek, setSeek] = useState<{ id: string }>();
@@ -138,6 +140,7 @@ function ScriptEditor({ initial, project, episode, onDirty }: {
     setFields(disk.issues);
     setMarkdown(undefined);
     setFormat(undefined);
+    setEffectCue(undefined);
     setConflict(undefined);
   }
 
@@ -207,15 +210,41 @@ function ScriptEditor({ initial, project, episode, onDirty }: {
       const stem = assetIdFromFilename(file.name);
       const asset = base.options.assets.includes(stem) ? `${stem}-${id.slice(0, 8)}` : stem;
       const updated = await api.registerAsset(project, episode, base.revision, asset, id);
-      setBase(updated);
-      edit({ ...draft, scenes: draft.scenes.map(scene => ({
-        ...scene, events: scene.events.map(cue => cue.id === cueId ? { ...cue, asset } : cue),
-      })) });
+      attachAsset(updated, draft, cueId, asset);
       setStatus("Audio imported. Save the script to attach it.");
     } catch (error) {
       setStatus("");
       if (error instanceof ApiError && error.code === "revision_conflict") await readDisk();
       else setError(errorMessage(error));
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  }
+
+  function attachAsset(updated: EpisodeScript, production: Production, cueId: string, asset: string) {
+    setBase(updated);
+    edit({ ...production, scenes: production.scenes.map(scene => ({
+      ...scene, events: scene.events.map(cue => cue.id === cueId ? { ...cue, asset } : cue),
+    })) });
+  }
+
+  async function generateEffect(request: EffectRequest, cap: number) {
+    if (!draft || !activeEffectCue || pending.current || conflict) throw new Error("The script editor is busy.");
+    pending.current = true;
+    setBusy(true);
+    try {
+      const { script, take_id } = await api.generateEffect(project, episode, request, cap);
+      if (request.name !== activeEffectCue.asset) {
+        attachAsset(script, draft, activeEffectCue.id, request.name);
+        setStatus("Effect ready. Save the script to attach it.");
+      } else {
+        setBase(script);
+        if (!dirty) setDraft(script.production);
+        setStatus("Effect ready.");
+      }
+      refreshTakes();
+      return take_id;
     } finally {
       pending.current = false;
       setBusy(false);
@@ -232,6 +261,7 @@ function ScriptEditor({ initial, project, episode, onDirty }: {
   const keys = sceneKeys(draft?.scenes ?? []);
   const canAudition = !!base.yaml && !dirty && !conflict && !base.issues.length;
   const activeAudioCue = draft?.scenes.flatMap(scene => scene.events).find(cue => cue.id === audioCue?.id);
+  const activeEffectCue = draft?.scenes.flatMap(scene => scene.events).find(cue => cue.id === effectCue);
 
   return (
     <>
@@ -274,6 +304,14 @@ function ScriptEditor({ initial, project, episode, onDirty }: {
       {base.mode !== "manual" && <SynthesisEditor project={project} episode={episode} revision={base.revision}
         cues={draft?.scenes.flatMap(scene => scene.events) ?? []} target={review} dirty={!canAudition}
         onComplete={refreshTakes} onClose={() => setReview(undefined)} />}
+      {activeEffectCue && base.mode !== "manual" && (
+        <EffectEditor key={activeEffectCue.id} project={project} episode={episode} revision={base.revision}
+          cue={activeEffectCue.id} asset={activeEffectCue.asset} effects={base.options.sound_effects}
+          disabled={busy || !!conflict} onGenerate={generateEffect} onClose={() => {
+            setEffectCue(undefined);
+            jumpToCue(activeEffectCue.id);
+          }} onConflict={() => { void readDisk(); }} onReconcile={() => setReview({})} />
+      )}
       <RenderPanel project={project} episode={episode} revision={base.revision} scenes={base.production?.scenes ?? []}
         canRender={canAudition && !busy} dirty={dirty} refresh={takeRefresh} onJump={jumpToCue} />
       <form noValidate onSubmit={event => { event.preventDefault(); void save(); }}>
@@ -315,6 +353,7 @@ function ScriptEditor({ initial, project, episode, onDirty }: {
                   document.querySelector(".audition-waveform")?.scrollIntoView({ block: "nearest" });
                 },
                 importAsset,
+                generateEffect: base.mode === "manual" ? undefined : setEffectCue,
               }}
               earlier={draft.scenes.slice(0, index).flatMap(scene => scene.events.map(cue => cue.id))} issues={fields}
               onEdit={updated => edit({ ...draft, scenes: draft.scenes.map((item, i) => i === index ? updated : item) })}

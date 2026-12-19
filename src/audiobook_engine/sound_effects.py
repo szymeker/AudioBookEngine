@@ -71,6 +71,17 @@ def estimate_sound_effect(compilation: Compilation, asset: str | SoundEffect) ->
         return _estimate(library, compilation.plan, effect, SynthesisRequest.for_effect(effect))
 
 
+def validate_sound_effect(estimate: EffectEstimate, mode: str, max_credits: int) -> None:
+    if estimate.cached:
+        return
+    if mode == "manual":
+        raise TakeError("Manual mode cannot generate sound effects. Use hybrid or automatic mode.")
+    check_budget(
+        credits=estimate.credits, remaining=estimate.remaining, unresolved=estimate.unresolved,
+        max_credits=max_credits,
+    )
+
+
 def generate_sound_effect(compilation: Compilation, asset: str | SoundEffect, *, max_credits: int) -> Take:
     """Reuse an identical WAV across episodes or make one explicitly capped request."""
     effect = _effect(compilation.plan, asset)
@@ -79,14 +90,9 @@ def generate_sound_effect(compilation: Compilation, asset: str | SoundEffect, *,
     with paid_run(root):
         with TakeLibrary.open(root) as library:
             estimate = _estimate(library, compilation.plan, effect, request)
+            validate_sound_effect(estimate, compilation.plan["mode"], max_credits)
             if estimate.cached:
                 return estimate.cached
-            if compilation.plan["mode"] == "manual":
-                raise TakeError("Manual mode cannot generate sound effects. Use hybrid or automatic mode.")
-            check_budget(
-                credits=estimate.credits, remaining=estimate.remaining, unresolved=estimate.unresolved,
-                max_credits=max_credits,
-            )
             submission = AudioSubmission.for_effect(request)
             provider = ElevenLabsProvider()
             # A colon cannot occur in a dialogue ID. Reconciliation can use the same ledger and WAV store.

@@ -104,11 +104,13 @@ class EpisodeScripts:
 
     def _options(self, project: _Project, episode_id: str) -> ScriptOptions:
         settings = project.settings
+        assets = settings.assets_for_episode(episode_id)
         return ScriptOptions(
             speakers={key: character.name for key, character in settings.cast.items()},
             emotions=list(settings.emotions),
             environments=list(dict.fromkeys([*settings.environments, *settings.rooms])),
-            assets=list(settings.assets_for_episode(episode_id)),
+            assets=list(assets),
+            sound_effects=[name for name, asset in assets.items() if asset.sound_effect],
         )
 
     def _blank(self, project: _Project, episode_id: str) -> dict:

@@ -79,7 +79,7 @@ export function SynthesisEditor({ project, episode, revision, target, cues, dirt
       if (!controller.signal.aborted) setRequestsError(errorMessage(error));
     });
     return () => controller.abort();
-  }, [project, visible, running, requestsRefresh]);
+  }, [project, visible, running, requestsRefresh, target]);
 
   useEffect(() => {
     if (target) {

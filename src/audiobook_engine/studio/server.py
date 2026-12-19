@@ -20,13 +20,14 @@ from audiobook_engine.script import Identifier, SHA256
 from audiobook_engine.studio.audio import EpisodeAudio
 from audiobook_engine.studio.browse import ProjectBrowser
 from audiobook_engine.studio.contracts import (
-    AssetBrowser, AuditionRequest, CastBrowser, CreditAuthorization, CreditConfirmation, CueTakes,
-    EpisodeAdd, EpisodeOrder, EpisodeRename, EpisodeScript,
-    ErrorResponse, FieldIssue, ImportedScript, MediaID, MediaUpload, MixApproval, ProjectCreate, ProjectDetails, ProjectID,
+    AssetBrowser, AuditionRequest, CastBrowser, CreditAuthorization, CreditConfirmation, CueTakes, EffectGeneration,
+    EffectQuote, EffectRequest, EpisodeAdd, EpisodeOrder, EpisodeRename, EpisodeScript, ErrorResponse, FieldIssue,
+    GeneratedEffect, ImportedScript, MediaID, MediaUpload, MixApproval, ProjectCreate, ProjectDetails, ProjectID,
     ProjectAsset, ProjectList, ProjectUpdate, RegisterAsset, RegisterProjectAsset, RenderRequest, RenderStatus, RevisionRequest,
     ScriptImport, ScriptSave, StudioError, SynthesisQuote,
     SynthesisRequest, SynthesisReview, SynthesisSettlement, SynthesisStatus, TakeChange, TakeID,
 )
+from audiobook_engine.studio.effects import StudioEffects
 from audiobook_engine.studio.media import MP3_TYPE, WAV_TYPE, media_path, upload_audio
 from audiobook_engine.studio.rendering import StudioRendering
 from audiobook_engine.studio.scripts import EpisodeScripts
@@ -63,6 +64,7 @@ def create_app(
     scripts = EpisodeScripts(workspace)
     audio = EpisodeAudio(scripts)
     browser = ProjectBrowser(audio)
+    effects = StudioEffects(scripts)
     synthesis = StudioSynthesis(audio)
     rendering = StudioRendering(audio)
     authority = f"{HOST}:{port}"
@@ -206,6 +208,14 @@ def create_app(
     @api.post(f"{audio_path}/assets", dependencies=write, responses=_responses(404, 409))
     def register_asset(project_id: ProjectID, episode_id: str, payload: RegisterAsset) -> EpisodeScript:
         return scripts.register_asset(project_id, episode_id, payload)
+
+    @api.post(f"{audio_path}/effects/estimate", dependencies=write, responses=_responses(404, 409))
+    def estimate_effect(project_id: ProjectID, episode_id: str, payload: EffectRequest) -> EffectQuote:
+        return effects.review(project_id, episode_id, payload)
+
+    @api.post(f"{audio_path}/effects", dependencies=write, responses=_responses(404, 409))
+    def generate_effect(project_id: ProjectID, episode_id: str, payload: EffectGeneration) -> GeneratedEffect:
+        return effects.generate(project_id, episode_id, payload)
 
     @api.get(f"{audio_path}/cues/{{cue_id}}/takes", responses=_responses(404, 409))
     def cue_takes(project_id: ProjectID, episode_id: str, cue_id: Identifier, revision: SHA256) -> CueTakes:

@@ -220,6 +220,83 @@ def test_project_browsers_list_saved_audio_and_keep_variants_when_script_has_iss
     assert [take["id"] for take in funia["lines"][0]["takes"]] == [take.id for take in variants]
 
 
+def test_effect_generation_registers_playable_episode_asset_and_reuses_cache(studio, workspace, service, monkeypatch):
+    model = "eleven_text_to_sound_v2"
+    effect = {"text": "A door closing softly", "duration_ms": 1200, "output_format": "wav_24000"}
+    edit_project(workspace, lambda project: project.update(
+        sound_effect_rates={model: {"as_of": "2026-01-01", "credits_per_second": "10.1"}},
+    ))
+    service.audio = (workspace / "media/footsteps.wav").read_bytes()
+    service.reported = "12"
+    client, root, episode = studio
+    url = f"{episode}/audio/effects"
+    opened = client.get(f"{episode}/script").json()
+    payload = {"revision": opened["revision"], "name": "soft-door", "sound_effect": effect}
+    assert client.post(f"{url}/estimate", json=payload).status_code == 403
+    assert client.post(f"{url}/estimate", headers=WRITE, json={**payload, "name": "footsteps"}).status_code == 409
+    quote = client.post(f"{url}/estimate", headers=WRITE, json=payload)
+    assert quote.status_code == 200 and quote.json()["credits"] == 13
+    assert quote.json()["remaining"] == 100 and quote.json()["issue"] is None
+    assert client.post(url, headers=WRITE, json=payload).status_code == 422
+    assert client.post(url, headers=WRITE, json={**payload, "max_credits": 12}).status_code == 409
+    assert not service.requests
+    assert "soft-door" not in client.get(f"{episode}/script").json()["options"]["assets"]
+
+    response = client.post(url, headers=WRITE, json={**payload, "max_credits": 13})
+    assert response.status_code == 200, response.text
+    result = response.json()
+    updated = result["script"]
+    assert updated["options"]["sound_effects"] == ["soft-door"]
+    assert updated["revision"] != opened["revision"] and updated["production"] == opened["production"]
+    assert client.get(f"{root}/takes/{result['take_id']}").content == service.audio
+    assert service.requests[0][0] == "/v1/sound-generation?output_format=wav_24000"
+    assert service.requests[0][1]["text"] == effect["text"]
+    assert records(workspace, "SELECT line_id, settled_credits FROM synthesis_spend") == [("sfx:DEMO:soft-door", 12)]
+
+    monkeypatch.delenv("ELEVENLABS_API_KEY")
+    saved = {"revision": updated["revision"], "name": "soft-door"}
+    quote = client.post(f"{url}/estimate", headers=WRITE, json=saved).json()
+    assert (quote["credits"], quote["remaining"], quote["take_id"]) == (0, 88, result["take_id"])
+    assert client.post(url, headers=WRITE, json={**saved, "max_credits": 0}).json() == result
+    assert len(service.requests) == 1
+
+    production = updated["production"]
+    production["scenes"][0]["events"][2]["asset"] = "soft-door"
+    attached = client.put(f"{episode}/script", headers=WRITE, json={
+        "revision": updated["revision"], "production": production,
+    })
+    assert attached.status_code == 200, attached.text
+    assert compile_episode("DEMO", workspace).plan["scenes"][0]["events"][2]["sound_effect"]["id"] == result["take_id"]
+
+
+def test_effect_generation_supports_a_blank_episode_and_rejects_stale_revisions(studio, workspace, service):
+    def configure(project):
+        project["episodes"]["NEW"] = "new"
+        project["budget"]["episode_max_credits"]["NEW"] = 20
+        project["sound_effect_rates"] = {"eleven_text_to_sound_v2": {
+            "as_of": "2026-01-01", "credits_per_second": "5",
+        }}
+
+    edit_project(workspace, configure)
+    client, root, _ = studio
+    episode = f"{root}/episodes/NEW"
+    url = f"{episode}/audio/effects"
+    revision = client.get(f"{episode}/script").json()["revision"]
+    payload = {"revision": revision, "name": "wind", "max_credits": 5,
+               "sound_effect": {"text": "Cold wind", "duration_ms": 1000, "output_format": "wav_24000"}}
+    edit_project(workspace, lambda project: project.update(title="Updated outside Studio"))
+    stale = client.post(url, headers=WRITE, json=payload)
+    assert stale.status_code == 409 and stale.json()["error"]["code"] == "revision_conflict"
+    assert not service.requests
+
+    service.reported = "5"
+    payload["revision"] = client.get(f"{episode}/script").json()["revision"]
+    result = client.post(url, headers=WRITE, json=payload)
+    assert result.status_code == 200, result.text
+    assert result.json()["script"]["yaml"] is None
+    assert result.json()["script"]["options"]["sound_effects"] == ["wind"]
+
+
 def test_synthesis_rejects_overspend_and_consumes_a_review_once(studio, workspace, service):
     edit_project(workspace, lambda project: project["budget"]["episode_max_credits"].update(DEMO=15))
     client, _, episode = studio

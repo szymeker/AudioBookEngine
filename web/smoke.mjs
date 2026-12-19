@@ -416,6 +416,40 @@ async function verifySynthesis(page, requests) {
   await page.getByRole("region", { name: "Audio audition" }).getByText(/Take \d+ · Synthesized/).first().waitFor();
 }
 
+async function verifyEffectGeneration(page, requests) {
+  const cue = page.locator("#cue-FX01");
+  const pause = page.getByLabel("Pause (ms)", { exact: true });
+  await pause.fill("2200");
+  await cue.getByRole("button", { name: "Generate effect", exact: true }).click();
+  const generator = page.getByRole("region", { name: "Sound effect generation" });
+  await generator.getByLabel("Asset ID").fill("generated-door");
+  await generator.getByLabel("Sound prompt").fill("A heavy wooden door closing gently");
+  await generator.getByRole("button", { name: "Estimate effect" }).click();
+  const cap = generator.getByLabel("Authorize up to (credits)");
+  await cap.waitFor();
+  assert.equal(await cap.inputValue(), "3");
+  assert.equal(await readFile(requests, "utf8"), "11");
+  const generate = generator.getByRole("button", { name: "Generate effect", exact: true });
+  await cap.fill("2");
+  assert.equal(await generate.isDisabled(), true);
+  await cap.fill("3");
+  await generate.click();
+  await generator.getByText("Effect generated-door ready.", { exact: true }).waitFor();
+  assert.equal(await readFile(requests, "utf8"), "111");
+  await generator.locator("audio").evaluate(player => player.play());
+  assert.equal(await cue.getByRole("combobox", { name: /^Asset/ }).inputValue(), "generated-door");
+  assert.equal(await pause.inputValue(), "2200");
+  await page.getByRole("button", { name: "Save script" }).click();
+  await page.getByText("Script saved.", { exact: true }).waitFor();
+  await page.reload();
+  await cue.getByRole("button", { name: "Generate effect", exact: true }).click();
+  assert.equal(await generator.getByLabel("Effect source").inputValue(), "generated-door");
+  await generator.getByRole("button", { name: "Estimate effect" }).click();
+  await generator.getByRole("button", { name: "Use cached effect" }).click();
+  await generator.getByText("Effect generated-door ready.", { exact: true }).waitFor();
+  assert.equal(await readFile(requests, "utf8"), "111");
+}
+
 function buildPanel(page) {
   return page.getByRole("region", { name: "Build and release" });
 }
@@ -790,6 +824,7 @@ try {
     "mode: automatic", "synthesis:", "  provider: elevenlabs", "  model: eleven_flash_v2_5",
     "  request_format: wav_24000", "  rates:", "    eleven_flash_v2_5:",
     "      as_of: '2026-12-01'", "      credits_per_character: '0.5'",
+    "sound_effect_rates:", "  eleven_text_to_sound_v2: {as_of: '2026-12-01', credits_per_second: '2'}",
     "budget:", "  episode_max_credits: {DEMO: 25}", "  max_variants_per_line: 3", "",
   ].join("\n");
   await writeFile(paidManifest, (await readFile(paidManifest, "utf8"))
@@ -799,15 +834,23 @@ try {
   // Only this test process installs the recording HTTP double. The production bundle uses the same API.
   const fakeLauncher = [
     "import os, sys, time",
+    "from io import BytesIO",
     "from pathlib import Path",
+    "import soundfile as sf",
     "sys.path.insert(0, sys.argv[1])",
     "from paid_support import FakeService, KEY",
     "from audiobook_engine import elevenlabs",
     "from audiobook_engine.studio.server import run_studio",
     "os.environ['ELEVENLABS_API_KEY'] = KEY",
-    "service = FakeService(Path(sys.argv[2]).read_bytes())",
+    "wav = Path(sys.argv[2]).read_bytes()",
+    "samples, sample_rate = sf.read(BytesIO(wav))",
+    "mp3 = BytesIO()",
+    "sf.write(mp3, samples, sample_rate, format='MP3')",
+    "service = FakeService(wav)",
     "def record_request():",
     "    service.reported = '3' if Path(sys.argv[3]).stat().st_size else '13'",
+    "    path, _ = service.requests[-1]",
+    "    service.audio = mp3.getvalue() if path.startswith('/v1/sound-generation') else wav",
     "    with Path(sys.argv[3]).open('a') as log:",
     "        log.write('1')",
     "    time.sleep(1)",
@@ -817,7 +860,10 @@ try {
   ].join("\n");
   await runLauncher(browser, ".venv/bin/python", [
     "-c", fakeLauncher, join(root, "tests"), join(demo, "overrides", "F001.wav"), calls,
-  ], page => verifySynthesis(page, calls));
+  ], async page => {
+    await verifySynthesis(page, calls);
+    await verifyEffectGeneration(page, calls);
+  });
 } finally {
   await browser?.close();
   await rm(scratch, { recursive: true, force: true });

@@ -34,8 +34,12 @@ export function newCue(type: CueType, options: ScriptOptions): Cue {
     case "environment":
       return { ...cue, environment: options.environments[0] ?? "" };
     default:
-      return { ...cue, asset: options.assets[0] ?? "", mode: type === "sfx" ? "sequential" : "overlay" };
+      return { ...cue, asset: mediaAssets(type, options)[0] ?? "", mode: type === "sfx" ? "sequential" : "overlay" };
   }
+}
+
+function mediaAssets(type: CueType, options: ScriptOptions) {
+  return type === "music" ? options.assets.filter(asset => !options.sound_effects.includes(asset)) : options.assets;
 }
 
 export function moved<T>(items: T[], index: number, offset: number) {
@@ -119,6 +123,7 @@ interface CueAudioActions {
   open: (cue: Cue) => void;
   seek: (cue: string) => void;
   importAsset: (cue: string, file: File) => void;
+  generateEffect?: (cue: string) => void;
 }
 
 function CueRow({ cue, index, count, options, earlier, issues, audio, onEdit, onMove, onRemove }: {
@@ -172,7 +177,8 @@ function CueRow({ cue, index, count, options, earlier, issues, audio, onEdit, on
         {cue.type === "environment" && <Choice label="Room" value={cue.environment ?? ""} options={options.environments}
           onChange={environment => onEdit({ environment })} />}
         {media &&
-          <Choice label="Asset" value={cue.asset ?? ""} options={options.assets} onChange={asset => onEdit({ asset })} />
+          <Choice label="Asset" value={cue.asset ?? ""} options={mediaAssets(cue.type, options)}
+            onChange={asset => onEdit({ asset })} />
         }
         {(performance || media) &&
           <label className="field">
@@ -228,6 +234,11 @@ function CueRow({ cue, index, count, options, earlier, issues, audio, onEdit, on
         </label>
       </details>}
       <div className="actions cue-audio-actions">
+        {audio.generateEffect && (cue.type === "sfx" || cue.type === "ambience") && (
+          <button type="button" className="button secondary compact" onClick={() => audio.generateEffect?.(cue.id)}>
+            Generate effect
+          </button>
+        )}
         {(performance || media) && <button type="button" className="button secondary compact"
           disabled={!audio.canAudition} onClick={() => audio.open(cue)}>{performance ? "Takes" : "Audition scene"}</button>}
         {audio.seekable.has(cue.id) && <button type="button" className="button quiet compact" onClick={() => audio.seek(cue.id)}>

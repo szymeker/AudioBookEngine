@@ -84,6 +84,7 @@ export interface ScriptOptions {
   emotions: string[];
   environments: string[];
   assets: string[];
+  sound_effects: string[];
 }
 
 export interface EpisodeScript {
@@ -94,6 +95,32 @@ export interface EpisodeScript {
   options: ScriptOptions;
   issues: FieldIssue[];
   mode: Mode;
+}
+
+export interface SoundEffect {
+  text: string;
+  duration_ms: number;
+  model_id: "eleven_text_to_sound_v2" | "eleven_text_to_sound_v3";
+  loop: boolean;
+}
+
+export interface EffectRequest {
+  revision: string;
+  name: string;
+  sound_effect?: SoundEffect;
+}
+
+export interface EffectQuote {
+  sound_effect: SoundEffect;
+  credits: number | null;
+  remaining: number | null;
+  take_id: number | null;
+  issue: string | null;
+}
+
+interface GeneratedEffect {
+  take_id: number;
+  script: EpisodeScript;
 }
 
 export interface Take {
@@ -315,6 +342,10 @@ export const api = {
     request<ProjectAsset>(`${projectPath(id)}/assets`, undefined, "POST", { name, media_id, episode_id }),
   registerAsset: (id: string, episode: string, revision: string, name: string, media_id: string) =>
     request<EpisodeScript>(`${audioPath(id, episode)}/assets`, undefined, "POST", { revision, name, media_id }),
+  estimateEffect: (id: string, episode: string, payload: EffectRequest) =>
+    request<EffectQuote>(`${audioPath(id, episode)}/effects/estimate`, undefined, "POST", payload),
+  generateEffect: (id: string, episode: string, payload: EffectRequest, max_credits: number) =>
+    request<GeneratedEffect>(`${audioPath(id, episode)}/effects`, undefined, "POST", { ...payload, max_credits }),
   cueTakes: (id: string, episode: string, cue: string, revision: string, signal?: AbortSignal) =>
     request<CueTakes>(`${audioPath(id, episode)}/cues/${encodeURIComponent(cue)}/takes?revision=${revision}`, signal),
   changeTake: (id: string, episode: string, cue: string, revision: string, change: object) =>
