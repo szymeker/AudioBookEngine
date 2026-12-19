@@ -102,13 +102,13 @@ class EpisodeScripts:
             raise StudioError(404, "episode_not_found", "This episode is absent from the project.")
         return managed_path(directory, "production.yaml")
 
-    def _options(self, project: _Project) -> ScriptOptions:
+    def _options(self, project: _Project, episode_id: str) -> ScriptOptions:
         settings = project.settings
         return ScriptOptions(
             speakers={key: character.name for key, character in settings.cast.items()},
             emotions=list(settings.emotions),
             environments=list(dict.fromkeys([*settings.environments, *settings.rooms])),
-            assets=list(settings.assets),
+            assets=list(settings.assets_for_episode(episode_id)),
         )
 
     def _blank(self, project: _Project, episode_id: str) -> dict:
@@ -170,7 +170,7 @@ class EpisodeScripts:
             revision=state.revision, title=title, production=draft,
             mode=(state.production.mode if state.production else None) or project.settings.mode,
             yaml=state.script.data.decode("utf-8-sig", errors="replace") if state.script else None,
-            options=self._options(project), issues=state.issues,
+            options=self._options(project, episode_id), issues=state.issues,
         )
 
     def compilation(self, project: _Project, episode_id: str, revision: str | None) -> Compilation:
@@ -191,7 +191,7 @@ class EpisodeScripts:
         with self.workspace.locked_project(project_id) as project:
             if self._snapshot(project, episode_id).revision != request.revision:
                 raise _conflict()
-            register_local_asset(self.workspace, project, request.name, request.media_id)
+            register_local_asset(self.workspace, project, request.name, request.media_id, episode_id)
             return self.get(project_id, episode_id)
 
     def import_script(self, project_id: str, episode_id: str, request: ScriptImport) -> ImportedScript:
@@ -218,7 +218,7 @@ class EpisodeScripts:
             issues = self._reference_fields(project, production, source, document)
         else:
             source = InputFile(Path("Markdown"), data)
-            environments = self._options(project).environments
+            environments = self._options(project, episode_id).environments
             environment = "studio" if "studio" in environments else next(iter(environments), "studio")
             try:
                 scene = map_markdown(source, project.settings.cast, scene_id="main", environment=environment)

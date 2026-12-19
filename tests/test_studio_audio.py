@@ -8,6 +8,7 @@ from threading import Event
 import numpy as np
 import pytest
 import soundfile as sf
+import yaml
 from fastapi.testclient import TestClient
 
 from audiobook_engine.compiler import compile_episode, compile_script
@@ -120,6 +121,48 @@ def test_audition_skips_unavailable_cues(studio, workspace):
     }))
     assert any("L001" in issue for issue in scene["issues"])
     assert "L001" not in [cue["id"] for cue in scene["ranges"]]
+
+
+def test_episode_assets_are_resolved_uploaded_and_played_in_their_namespace(studio, workspace):
+    client, root, episode = studio
+    edit_project(workspace, lambda project: project["episodes"].update(OTHER="other"))
+    other_dir = workspace / "other"
+    other_dir.mkdir()
+    production = yaml.safe_load((workspace / "production.yaml").read_text())
+    (other_dir / "production.yaml").write_text(yaml.safe_dump({**production, "episode": "OTHER"}))
+    (other_dir / "source.md").write_bytes((workspace / "source.md").read_bytes())
+
+    recording = workspace / "media/biuro_intro.wav"
+    media_id = upload(client, root, recording)
+    for name in ("footsteps", "extra"):
+        response = client.post(f"{root}/assets", headers=WRITE, json={
+            "media_id": media_id, "name": name, "episode_id": "DEMO",
+        })
+        assert response.status_code == 201, response.text
+
+    response = client.get(f"{root}/assets")
+    assert response.status_code == 200, response.text
+    browser = response.json()
+    shared = next(asset for asset in browser["assets"] if asset["id"] == "footsteps")
+    assert [use["episode"]["id"] for use in shared["uses"]] == ["OTHER"]
+    demo, other = browser["episode_assets"]
+    assert demo["episode"]["id"] == "DEMO"
+    local = next(asset for asset in demo["assets"] if asset["id"] == "footsteps")
+    assert [use["episode"]["id"] for use in local["uses"]] == ["DEMO"]
+    assert other["episode"]["id"] == "OTHER" and not other["assets"]
+    assert not browser["script_issues"]
+
+    url = f"{root}/assets/footsteps/audio"
+    assert client.get(url, params={"episode_id": "DEMO"}).content == recording.read_bytes()
+    assert client.get(url).content == (workspace / "media/footsteps.wav").read_bytes()
+    assert client.get(url, params={"episode_id": "OTHER"}).status_code == 404
+    assert "extra" in client.get(f"{episode}/script").json()["options"]["assets"]
+    assert "extra" not in client.get(f"{root}/episodes/OTHER/script").json()["options"]["assets"]
+
+    for episode_id, expected in (("DEMO", f".audiobook/studio-uploads/{media_id}.wav"), ("OTHER", "media/footsteps.wav")):
+        plan = compile_script(episode_id, workspace).plan
+        cue = next(event for event in plan["scenes"][0]["events"] if event["id"] == "FX01")
+        assert cue["asset_path"] == expected
 
 
 def test_project_browsers_list_saved_audio_and_keep_variants_when_script_has_issues(studio, workspace):

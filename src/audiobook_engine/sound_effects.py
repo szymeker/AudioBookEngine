@@ -91,6 +91,8 @@ def generate_sound_effect(compilation: Compilation, asset: str | SoundEffect, *,
             provider = ElevenLabsProvider()
             # A colon cannot occur in a dialogue ID. Reconciliation can use the same ledger and WAV store.
             name = asset if isinstance(asset, str) else request.fingerprint
+            if isinstance(asset, str) and asset in compilation.plan.get("episode_sound_effects", ()):
+                name = f"{estimate.episode}:{name}"
             request_id = library.spend.reserve(
                 estimate.episode, f"sfx:{name}", request.fingerprint, request.payload,
                 estimate.credits, estimate.rate["as_of"],

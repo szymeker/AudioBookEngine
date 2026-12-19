@@ -36,7 +36,10 @@ def project(workspace, service):
     return workspace
 
 
-def test_generate_fetch_and_render_after_restore(project, service, tmp_path, monkeypatch):
+@pytest.mark.parametrize("episode_scope", [False, True])
+def test_generate_fetch_and_render_after_restore(project, service, tmp_path, monkeypatch, episode_scope):
+    if episode_scope:
+        edit_project(project, lambda p: p.update(episode_assets={"DEMO": {"footsteps": p["assets"].pop("footsteps")}}))
     script = compile_script("DEMO", project)
     assert fetch_sound_effect(script, "footsteps") is None
     assert run(project, "sfx", "fetch", "DEMO", "footsteps").exit_code == 1
@@ -57,6 +60,7 @@ def test_generate_fetch_and_render_after_restore(project, service, tmp_path, mon
     })]
     take = fetch_sound_effect(script, SoundEffect(**SPEC))
     assert take.path == Path(result.stdout.strip()).relative_to(project)
+    assert take.line_id == ("sfx:DEMO:footsteps" if episode_scope else "sfx:footsteps")
     assert KEY not in take.request_json
     assert estimate_synthesis(script).remaining == 87
 

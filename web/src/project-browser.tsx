@@ -7,13 +7,15 @@ import { ProjectNavigation } from "./project-navigation";
 
 type OnPlay = (player: HTMLAudioElement) => void;
 
-function AddAssetForm({ project, onAdded, onCancel }: {
+function AddAssetForm({ project, episodes, onAdded, onCancel }: {
   project: string;
+  episodes: Episode[];
   onAdded: (asset: ProjectAsset) => void;
   onCancel: () => void;
 }) {
   const [file, setFile] = useState<File>();
   const [name, setName] = useState("");
+  const [episode, setEpisode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const staged = useRef<string>(null);
@@ -27,7 +29,7 @@ function AddAssetForm({ project, onAdded, onCancel }: {
     setError(undefined);
     try {
       staged.current ??= (await api.uploadAudio(project, file)).id;
-      onAdded(await api.addAsset(project, name, staged.current));
+      onAdded(await api.addAsset(project, name, staged.current, episode || undefined));
     } catch (error) {
       if (error instanceof ApiError && error.code === "media_not_found") staged.current = null;
       setError(errorMessage(error));
@@ -58,6 +60,15 @@ function AddAssetForm({ project, onAdded, onCancel }: {
             <input required pattern={identifierPattern} value={name} onChange={event => setName(event.target.value)} />
             <small>Letters, numbers, underscores and hyphens. Start with a letter or number.</small>
           </label>
+          {!!episodes.length && (
+            <label className="field audio-file">
+              <span>Namespace</span>
+              <select value={episode} onChange={event => setEpisode(event.target.value)}>
+                <option value="">General</option>
+                {episodes.map(item => <option key={item.id} value={item.id}>{item.title} ({item.id})</option>)}
+              </select>
+            </label>
+          )}
           <ErrorMessage message={error} />
           <div className="actions">
             <button type="submit" className="button primary" disabled={!file || !name}>{busy ? "Adding…" : "Add asset"}</button>
@@ -88,14 +99,16 @@ function CueReference({ project, episode, scene, cue }: { project: string; episo
   );
 }
 
-function AssetCard({ project, asset, onPlay }: { project: string; asset: ProjectAsset; onPlay: OnPlay }) {
+function AssetCard({ project, episode, asset, onPlay }: {
+  project: string; episode?: string; asset: ProjectAsset; onPlay: OnPlay;
+}) {
   return (
     <article className="panel browser-card">
-      <h2>{asset.id}</h2>
+      <h3>{asset.id}</h3>
       {asset.file_name && <p className="browser-meta">{asset.file_name}</p>}
       {asset.prompt && <p className="browser-text">{asset.prompt}</p>}
       {asset.local_audio && (
-        <AudioPlayer url={api.assetUrl(project, asset.id)} label={`Play ${asset.id}`} onPlay={onPlay} />
+        <AudioPlayer url={api.assetUrl(project, asset.id, episode)} label={`Play ${asset.id}`} onPlay={onPlay} />
       )}
       {asset.file_name && !asset.local_audio && <p className="browser-meta">Local audio file unavailable.</p>}
       {!asset.file_name && !asset.versions.length && <p className="browser-meta">No generated audio yet.</p>}
@@ -121,6 +134,22 @@ function AssetCard({ project, asset, onPlay }: { project: string; asset: Project
         </ul>
       )}
     </article>
+  );
+}
+
+function AssetGroup({ project, episode, assets, onPlay }: {
+  project: string; episode?: Episode; assets: ProjectAsset[]; onPlay: OnPlay;
+}) {
+  const headingId = episode ? `assets-episode-${episode.id}` : "assets-general";
+  return (
+    <section className="asset-group" aria-labelledby={headingId}>
+      <h2 id={headingId}>
+        {episode ? <a href={`#project/${project}/${episode.id}`}>{episode.title}</a> : "General"}
+      </h2>
+      {assets.length ? assets.map(asset => (
+        <AssetCard key={asset.id} project={project} episode={episode?.id} asset={asset} onPlay={onPlay} />
+      )) : <p className="browser-meta">No assets yet.</p>}
+    </section>
   );
 }
 
@@ -184,13 +213,8 @@ export function BrowseProject({ project, page }: { project: string; page: "asset
   }
 
   function addAsset(asset: ProjectAsset) {
-    setResult(current => {
-      if (!current || !("assets" in current)) return current;
-      const existing = current.assets.find(item => item.id === asset.id);
-      const added = existing ? { ...existing, file_name: asset.file_name, local_audio: asset.local_audio } : asset;
-      return { ...current, assets: [added, ...current.assets.filter(item => item.id !== asset.id)] };
-    });
     setAddingAsset(false);
+    setAttempt(value => value + 1);
     setStatus(`Asset ${asset.id} added.`);
   }
 
@@ -217,7 +241,10 @@ export function BrowseProject({ project, page }: { project: string; page: "asset
         </>
       ) : !result ? <p role="status">Loading {title.toLowerCase()}…</p> : (
         <div className="browser-list">
-          {addingAsset && <AddAssetForm project={project} onAdded={addAsset} onCancel={() => setAddingAsset(false)} />}
+          {addingAsset && "assets" in result && (
+            <AddAssetForm project={project} episodes={result.episode_assets.map(group => group.episode)}
+              onAdded={addAsset} onCancel={() => setAddingAsset(false)} />
+          )}
           {!!status && <p role="status">{status}</p>}
           {!!result.script_issues.length && (
             <section className="panel">
@@ -231,9 +258,12 @@ export function BrowseProject({ project, page }: { project: string; page: "asset
             </section>
           )}
           {"assets" in result ? (
-            result.assets.length ? result.assets.map(asset => (
-              <AssetCard key={asset.id} project={project} asset={asset} onPlay={onPlay} />
-            )) : <p className="panel">This project has no assets yet.</p>
+            <>
+              <AssetGroup project={project} assets={result.assets} onPlay={onPlay} />
+              {result.episode_assets.map(group => (
+                <AssetGroup key={group.episode.id} project={project} episode={group.episode} assets={group.assets} onPlay={onPlay} />
+              ))}
+            </>
           ) : result.cast.length ? result.cast.map(member => (
             <CastCard key={member.id} project={project} member={member} onPlay={onPlay} />
           )) : <p className="panel">This project has no cast members yet.</p>}

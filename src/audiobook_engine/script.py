@@ -260,6 +260,17 @@ class ProjectSettings(StrictModel):
     cast: dict[Identifier, Character] = Field(default_factory=dict)
     emotions: dict[Identifier, Emotion] = Field(default_factory=dict)
     assets: dict[Identifier, Asset] = Field(default_factory=dict)
+    episode_assets: dict[Identifier, dict[Identifier, Asset]] = Field(default_factory=dict)
     environments: list[Identifier] = Field(default_factory=lambda: ["studio"])
     rooms: dict[Identifier, Room] = Field(default_factory=dict)
     release: ReleaseSettings | None = None
+
+    @model_validator(mode="after")
+    def check_episode_assets(self) -> "ProjectSettings":
+        unknown = self.episode_assets.keys() - self.episodes.keys()
+        if unknown:
+            raise ValueError(f"Unknown episode IDs in episode_assets: {', '.join(sorted(unknown))}")
+        return self
+
+    def assets_for_episode(self, episode: str) -> dict[str, Asset]:
+        return {**self.assets, **self.episode_assets.get(episode, {})}

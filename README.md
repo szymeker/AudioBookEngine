@@ -43,7 +43,19 @@ The launcher binds to `127.0.0.1` and opens the default browser with the bundled
 
 The command reads [the project manifest](docs/examples/project.yaml) and [the production script](docs/examples/production.yaml), then writes `output/plan.json` and `output/reading-copy.txt` under the episode directory. The plan includes the ordered events, resolved references, source locations, SHA-256 hashes of the authoring inputs, and the resolved take or a diagnostic for each dialogue cue. Validation checks effect IDs against the asset registry. Rendering also verifies effect WAVs and blocks on unusable takes.
 
-Use the demo manifest as a template. Each `episodes` entry maps an episode ID to a directory with `production.yaml` and, when available, the approved `source.md`. Declare cast members with a display `name` and optional `voice`, emotion presets with an optional `instruction`, and assets with a project-relative `path`. Register scene environments in the optional `environments` list, which defaults to `[studio]`.
+Use the demo manifest as a template. Each `episodes` entry maps an episode ID to a directory with `production.yaml` and, when available, the approved `source.md`. Declare cast members with a display `name` and optional `voice`, and emotion presets with an optional `instruction`. Register scene environments in the optional `environments` list, which defaults to `[studio]`.
+
+Declare shared assets under `assets` and episode-specific assets under `episode_assets.<episode-id>`. All local asset paths are relative to the project. A cue uses the same `asset` ID in either case. When both namespaces contain that ID, the episode entry takes precedence. Project-wide room impulse responses use the shared namespace.
+
+```yaml
+assets:
+  theme: {path: assets/theme.wav}
+episode_assets:
+  DEMO:
+    footsteps: {path: media/footsteps.wav}
+```
+
+In Studio, the project’s **Assets** view groups entries under **General** and each episode. Choose a namespace when adding audio there. Audio added from a cue goes into that episode’s namespace.
 
 In version 1, every scene has an `id`, `environment` and ordered `events`. Each event has an explicit ID unique within the episode. Keep it when editing or moving the event. Dialogue requires `character`, `emotion` and `text`. An effect requires `asset` and `mode` (`sequential` or `overlay`). Pauses require a positive `duration_ms`. YAML timing fields use integer milliseconds. See [Multitrack mixing](#multitrack-mixing) for clip timings and routing.
 
@@ -71,7 +83,7 @@ open docs/examples/output/preview.wav
 
 The demo runs for 6.5 seconds. Its four test tones stand in for the intro, Funia, footsteps and Leon. After installing the locked Python dependencies, rendering works offline with no API key or external media tool.
 
-For your own episode, put each dialogue take at `overrides/<event-id>.wav` in the episode directory and register effects under `assets` in the project manifest. The renderer accepts mono and stereo audio and writes an unmastered stereo 48 kHz, 24-bit PCM preview to `output/preview.wav`. If a cue declares `duration_ms`, its resampled frame count must match exactly. The renderer reports missing or invalid media by cue and preserves the previous preview on input errors.
+For your own episode, put each dialogue take at `overrides/<event-id>.wav` in the episode directory and register effects in the project manifest. The renderer accepts mono and stereo audio and writes an unmastered stereo 48 kHz, 24-bit PCM preview to `output/preview.wav`. If a cue declares `duration_ms`, its resampled frame count must match exactly. The renderer reports missing or invalid media by cue and preserves the previous preview on input errors.
 
 `output/timeline.json` lists the start frame, exclusive end frame and cursor position after each event. Audio entries include the track and source file's SHA-256 hash, so you can verify that repeated cues use the same recording. The timeline also records the total frame count and the preview WAV's SHA-256 hash.
 

@@ -85,6 +85,7 @@ def production_reference_issues(
 
     tracks = {**_BUILTIN_TRACKS, **script.tracks}
     environments = set(settings.environments) | settings.rooms.keys()
+    assets = settings.assets_for_episode(script.episode)
     for track in script.tracks:
         if track in _BUILTIN_TRACKS or track.startswith("dialogue-"):
             report(("tracks", track), f"reserved track ID {track!r}")
@@ -133,8 +134,8 @@ def production_reference_issues(
             elif isinstance(event, EnvironmentChange):
                 references = [("environment", event.environment, environments)]
             elif isinstance(event, MediaEvent):
-                references = [("asset", event.asset, settings.assets)]
-                asset = settings.assets.get(event.asset)
+                references = [("asset", event.asset, assets)]
+                asset = assets.get(event.asset)
                 if asset and asset.sound_effect and event.type == "music":
                     report(event_id, "generated effects require an sfx or ambience cue")
                 if event.track:
@@ -260,6 +261,9 @@ def compile_production(
     track_kinds = {**_BUILTIN_TRACKS, **script.tracks}
     active_tracks = {}
     environments = {scene.environment for scene in script.scenes}
+    assets = settings.assets_for_episode(script.episode)
+    episode_assets = settings.episode_assets.get(script.episode, {})
+    episode_effects = set()
     script_path = workspace.relative(document.file.path)
     for si, scene in enumerate(script.scenes):
         for ei, event in enumerate(scene.events):
@@ -286,11 +290,15 @@ def compile_production(
             elif isinstance(event, MediaEvent):
                 planned["track"] = event.track or ("effects" if event.type == "sfx" else event.type)
                 active_tracks[planned["track"]] = track_kinds[planned["track"]]
-                asset = workspace.settings.assets[event.asset]
+                asset = assets[event.asset]
+                scoped = event.asset in episode_assets
                 if asset.sound_effect:
                     plan.setdefault("sound_effects", {})[event.asset] = asset.sound_effect.model_dump(mode="json")
+                    if scoped:
+                        episode_effects.add(event.asset)
                 else:
-                    location = workspace.manifest.location("assets", event.asset, "path")
+                    namespace = ("episode_assets", script.episode) if scoped else ("assets",)
+                    location = manifest.location(*namespace, event.asset, "path")
                     asset_path = _resolve_path(workspace.project, asset.path, location)
                     planned["asset_path"] = workspace.relative(asset_path)
             elif isinstance(event, EnvironmentChange):
@@ -299,6 +307,8 @@ def compile_production(
             for direction in plan["scenes"][si]["directions"]:
                 direction["path"] = workspace.relative(source.path)
 
+    if episode_effects:
+        plan["episode_sound_effects"] = sorted(episode_effects)
     rooms = {}
     for name, room in workspace.settings.rooms.items():
         if name in environments:

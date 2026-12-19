@@ -164,8 +164,8 @@ def create_app(
         return browser.add_asset(project_id, payload)
 
     @api.get("/projects/{project_id}/assets/{asset_id}/audio", response_class=FileResponse, responses=_responses(404, 422))
-    def asset_file(project_id: ProjectID, asset_id: Identifier) -> Response:
-        return browser.asset_file(project_id, asset_id)
+    def asset_file(project_id: ProjectID, asset_id: Identifier, episode_id: Identifier | None = None) -> Response:
+        return browser.asset_file(project_id, asset_id, episode_id)
 
     @api.get("/projects/{project_id}/cast", responses=_responses(404, 422))
     def get_cast(project_id: ProjectID) -> CastBrowser:

@@ -146,9 +146,10 @@ class Workspace:
             for name in ("production.yaml", "source.md", "overrides", "output"):
                 self._checked_path(episode_dir, name)
             episode_dirs[episode_id] = episode_dir
-        for asset in settings.assets.values():
-            if asset.path is not None:
-                self._checked_path(directory, asset.path)
+        for namespace in (settings.assets, *settings.episode_assets.values()):
+            for asset in namespace.values():
+                if asset.path is not None:
+                    self._checked_path(directory, asset.path)
         if settings.release and settings.release.cover:
             self._checked_path(directory, settings.release.cover)
         self._checked_path(directory, ".audiobook")

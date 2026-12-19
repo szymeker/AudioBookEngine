@@ -146,7 +146,11 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .project-nav a:hover { background: #ebe2de; }
 .project-nav a[aria-current] { color: var(--accent-deep); background: #f0dfd8; }
 .browser-list { display: grid; gap: 16px; }
+.asset-group { display: grid; gap: 10px; min-width: 0; }
+.asset-group + .asset-group { margin-top: 8px; }
+.asset-group > h2 { font-size: 1.15rem; overflow-wrap: anywhere; }
 .browser-card { display: grid; gap: 8px; overflow-wrap: anywhere; }
+.browser-card h3 { margin: 0; font: 400 1.46rem/1.15 Georgia, serif; }
 .browser-meta, .browser-uses, .browser-audio-list small { color: var(--muted); font-size: .86rem; }
 .browser-text { white-space: pre-wrap; }
 .browser-uses { margin: 0; padding-left: 1.25rem; }

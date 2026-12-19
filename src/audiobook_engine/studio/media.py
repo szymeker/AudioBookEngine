@@ -33,16 +33,25 @@ def media_path(workspace: Workspace, project_id: str, media_id: str) -> Path:
     raise StudioError(404, "media_not_found", "This recording is absent from the project.")
 
 
-def register_local_asset(workspace: Workspace, project: _Project, name: str, media_id: str) -> Path:
+def register_local_asset(
+    workspace: Workspace, project: _Project, name: str, media_id: str, episode_id: str | None = None,
+) -> Path:
     """Register staged audio using the project snapshot held under the workspace lock."""
+    if episode_id is not None and episode_id not in project.episode_dirs:
+        raise StudioError(404, "episode_not_found", "This episode is absent from the project.")
     path = media_path(workspace, project.id, media_id)
     entry = {"path": path.relative_to(project.document.file.path.parent).as_posix()}
     values = project.document.value
-    assets = values.get("assets", {})
+    episode_assets = values.get("episode_assets", {})
+    assets = values.get("assets", {}) if episode_id is None else episode_assets.get(episode_id, {})
     if name in assets and assets[name] != entry:
         raise StudioError(409, "asset_exists", "Choose an asset ID that is not already in use.")
     if name not in assets:
-        workspace._save(project, {**values, "assets": {**assets, name: entry}})
+        updated = {**assets, name: entry}
+        if episode_id is None:
+            workspace._save(project, {**values, "assets": updated})
+        else:
+            workspace._save(project, {**values, "episode_assets": {**episode_assets, episode_id: updated}})
     return path
 
 

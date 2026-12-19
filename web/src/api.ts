@@ -146,6 +146,7 @@ interface ProjectBrowser extends Summary {
 
 export interface AssetBrowser extends ProjectBrowser {
   assets: ProjectAsset[];
+  episode_assets: { episode: Episode; assets: ProjectAsset[] }[];
 }
 
 export interface CastBrowser extends ProjectBrowser {
@@ -282,7 +283,9 @@ export const api = {
   get: (id: string, signal?: AbortSignal) => request<Project>(projectPath(id), signal),
   assets: (id: string, signal?: AbortSignal) => request<AssetBrowser>(`${projectPath(id)}/assets`, signal),
   cast: (id: string, signal?: AbortSignal) => request<CastBrowser>(`${projectPath(id)}/cast`, signal),
-  assetUrl: (id: string, asset: string) => `/api/v1${projectPath(id)}/assets/${encodeURIComponent(asset)}/audio`,
+  assetUrl: (id: string, asset: string, episode?: string) =>
+    `/api/v1${projectPath(id)}/assets/${encodeURIComponent(asset)}/audio`
+    + (episode ? `?episode_id=${encodeURIComponent(episode)}` : ""),
   create: (title: string, mode: Mode) => request<Project>("/projects", undefined, "POST", { title, mode }),
   update: (project: Project, changes: Partial<Pick<Project, "title" | "mode" | "cast">>) =>
     request<Project>(projectPath(project.id), undefined, "PATCH", { revision: project.revision, ...changes }),
@@ -308,8 +311,8 @@ export const api = {
     const type = /\.mp3$/i.test(file.name) || file.type === "audio/mpeg" ? "audio/mpeg" : "audio/wav";
     return request<{ id: string }>(`${projectPath(id)}/media`, undefined, "POST", file.slice(0, file.size, type));
   },
-  addAsset: (id: string, name: string, media_id: string) =>
-    request<ProjectAsset>(`${projectPath(id)}/assets`, undefined, "POST", { name, media_id }),
+  addAsset: (id: string, name: string, media_id: string, episode_id?: string) =>
+    request<ProjectAsset>(`${projectPath(id)}/assets`, undefined, "POST", { name, media_id, episode_id }),
   registerAsset: (id: string, episode: string, revision: string, name: string, media_id: string) =>
     request<EpisodeScript>(`${audioPath(id, episode)}/assets`, undefined, "POST", { revision, name, media_id }),
   cueTakes: (id: string, episode: string, cue: string, revision: string, signal?: AbortSignal) =>

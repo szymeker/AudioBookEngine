@@ -327,7 +327,10 @@ async function verifyAudioEditor(page, project, demo) {
   const projectPages = page.getByRole("navigation", { name: "Project pages" });
   await projectPages.getByRole("link", { name: "Assets" }).click();
   await page.getByRole("heading", { name: "Assets", exact: true }).waitFor();
-  const asset = page.locator("article").filter({ hasText: "FX01" }).first();
+  const general = page.getByRole("region", { name: "General", exact: true });
+  const episodeAssets = page.getByRole("region", { name: "Próba montażu", exact: true });
+  await general.getByRole("heading", { name: "footsteps", exact: true }).waitFor();
+  const asset = episodeAssets.locator("article").filter({ hasText: "FX01" }).first();
   const effectPlayer = asset.locator("audio");
   await effectPlayer.evaluate(player => player.play());
   assert.equal(await effectPlayer.evaluate(player => player.paused), false);
@@ -339,13 +342,14 @@ async function verifyAudioEditor(page, project, demo) {
   await assetForm.getByRole("button", { name: "Add asset", exact: true }).click();
   await assetForm.getByRole("alert").getByText("Choose an asset ID that is not already in use.").waitFor();
   await assetForm.getByLabel("Asset ID").fill("extra-footsteps");
+  await assetForm.getByLabel("Namespace").selectOption("DEMO");
   await assetForm.getByRole("button", { name: "Add asset", exact: true }).click();
   await page.getByText("Asset extra-footsteps added.", { exact: true }).waitFor();
-  const newPlayer = page.locator('audio[aria-label="Play extra-footsteps"]');
+  const newPlayer = episodeAssets.getByLabel("Play extra-footsteps", { exact: true });
   await newPlayer.evaluate(player => player.play());
   assert.equal(await effectPlayer.evaluate(player => player.paused), true);
   await page.reload();
-  await page.getByRole("heading", { name: "extra-footsteps", exact: true }).waitFor();
+  await episodeAssets.getByRole("heading", { name: "extra-footsteps", exact: true }).waitFor();
   await projectPages.getByRole("link", { name: "Overview" }).click();
   await page.getByRole("link", { name: "Edit script for Próba montażu" }).click();
   await cue("FX01").locator('select option[value="extra-footsteps"]').waitFor({ state: "attached" });

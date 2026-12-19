@@ -131,9 +131,12 @@ class EpisodeScript(StrictModel):
 class RegisterProjectAsset(StrictModel):
     media_id: MediaID
     name: Identifier
+    episode_id: Identifier | None = None
 
 
-class RegisterAsset(RegisterProjectAsset):
+class RegisterAsset(StrictModel):
+    media_id: MediaID
+    name: Identifier
     revision: SHA256
 
 
@@ -213,8 +216,14 @@ class ProjectCastMember(CastMember):
     lines: list[CastLine] = Field(default_factory=list)
 
 
+class EpisodeAssets(StrictModel):
+    episode: EpisodeSummary
+    assets: list[ProjectAsset]
+
+
 class AssetBrowser(ProjectSummary):
     assets: list[ProjectAsset]
+    episode_assets: list[EpisodeAssets]
     script_issues: list[EpisodeSummary]
 
 
