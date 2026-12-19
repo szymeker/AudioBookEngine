@@ -129,6 +129,25 @@ def test_mp3_provider_audio_is_stored_as_wav(workspace, service):
     assert take.format == "WAV" and take.samplerate == 44_100 and take.frames > 0
 
 
+def test_lower_reported_usage_settles_and_continues_the_batch(workspace, service):
+    reported = iter(("3", "0"))
+
+    def report_charge():
+        service.reported = next(reported)
+
+    service.on_request = report_charge
+    result = run(workspace, "generate", "DEMO", "--max-credits", "16")
+    assert result.exit_code == 0, result.output
+    assert len(service.requests) == 2
+    assert "Provider-reported usage for this run: 3 credits" in result.output
+    assert records(workspace, """
+        SELECT status, estimated_credits, reported_credits, settled_credits, take_id IS NOT NULL
+        FROM synthesis_spend ORDER BY id
+    """) == [("settled", 10, 3, 3, 1), ("settled", 6, 0, 0, 1)]
+    estimate = run(workspace, "estimate", "DEMO")
+    assert "Settled: 3 credits. Held: 0 credits." in estimate.output
+
+
 @pytest.mark.parametrize(("failure", "message", "saved"), [
     ("overage", "Provider reported 13 credits", True),
     ("unknown", "Provider reported no credit usage", True),
@@ -143,6 +162,7 @@ def test_uncertain_or_discrepant_request_stops_batch_and_redacts_credentials(wor
     elif failure == "unknown":
         service.reported = ""
     elif failure == "audio":
+        service.reported = "3"
         service.audio = b"invalid WAV"
     elif failure == "truncated":
         service.audio = service.audio[:-200]

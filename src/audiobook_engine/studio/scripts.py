@@ -16,7 +16,7 @@ from audiobook_engine.script_input import InputFile, ScriptError, YamlInput, mar
 from audiobook_engine.studio.contracts import (
     EpisodeScript, FieldIssue, ImportedScript, RegisterAsset, ScriptImport, ScriptOptions, ScriptSave, StudioError,
 )
-from audiobook_engine.studio.media import media_path
+from audiobook_engine.studio.media import register_local_asset
 from audiobook_engine.studio.workspace import MAX_YAML_BYTES, Workspace, _Project, managed_path, read_input, staged_file
 
 
@@ -177,6 +177,9 @@ class EpisodeScripts:
         state = self._snapshot(project, episode_id)
         if revision is not None and state.revision != revision:
             raise _conflict()
+        return self._compile_snapshot(project, state)
+
+    def _compile_snapshot(self, project: _Project, state: _Snapshot) -> Compilation:
         if state.production is None or state.document is None or state.issues:
             raise StudioError(422, "invalid_script", "Save a valid script before working with audio.", *state.issues)
         try:
@@ -188,13 +191,7 @@ class EpisodeScripts:
         with self.workspace.locked_project(project_id) as project:
             if self._snapshot(project, episode_id).revision != request.revision:
                 raise _conflict()
-            path = media_path(self.workspace, project_id, request.media_id)
-            entry = {"path": path.relative_to(project.document.file.path.parent).as_posix()}
-            assets = project.document.value.get("assets", {})
-            if request.name in assets and assets[request.name] != entry:
-                raise StudioError(409, "asset_exists", "Choose an asset ID that is not already in use.")
-            if request.name not in assets:
-                self.workspace._save(project, {**project.document.value, "assets": {**assets, request.name: entry}})
+            register_local_asset(self.workspace, project, request.name, request.media_id)
             return self.get(project_id, episode_id)
 
     def import_script(self, project_id: str, episode_id: str, request: ScriptImport) -> ImportedScript:

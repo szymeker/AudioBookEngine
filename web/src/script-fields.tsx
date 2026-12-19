@@ -1,5 +1,6 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { Cue, CueType, FieldIssue, Scene, ScriptOptions } from "./api";
+import { assetFileTypes } from "./components";
 
 export const cueLabels: Record<CueType, string> = {
   dialogue: "Dialogue",
@@ -215,15 +216,18 @@ function CueRow({ cue, index, count, options, earlier, issues, audio, onEdit, on
           </>}
         </div>
       </details>}
-      <div className="actions cue-audio-actions">
-        {media && <label className="field audio-file">
-          <span>Import {cueLabels[cue.type].toLowerCase()} WAV</span>
-          <input type="file" accept=".wav,audio/wav" onChange={event => {
+      {media && <details className="cue-import">
+        <summary>Import {cueLabels[cue.type].toLowerCase()} audio</summary>
+        <label className="field audio-file">
+          <span>Audio file (WAV or MP3)</span>
+          <input type="file" accept={assetFileTypes} onChange={event => {
             const file = event.target.files?.[0];
             if (file) audio.importAsset(cue.id, file);
             event.target.value = "";
           }} />
-        </label>}
+        </label>
+      </details>}
+      <div className="actions cue-audio-actions">
         {(performance || media) && <button type="button" className="button secondary compact"
           disabled={!audio.canAudition} onClick={() => audio.open(cue)}>{performance ? "Takes" : "Audition scene"}</button>}
         {audio.seekable.has(cue.id) && <button type="button" className="button quiet compact" onClick={() => audio.seek(cue.id)}>
@@ -250,11 +254,19 @@ export function SceneEditor({ scene, index, count, options, earlier, issues, aud
   const [type, setType] = useState<CueType>("dialogue");
   const [pasting, setPasting] = useState(false);
   const [paste, setPaste] = useState("");
+  const inserted = useRef<string>(null);
   const here = issues.filter(issue => issue.path[2] === "scenes" && issue.path[3] === index);
   const sceneIssues = here.filter(issue => issue.path[4] !== "events" || typeof issue.path[5] !== "number");
   const keys = sceneKeys(scene.events);
 
+  useEffect(() => {
+    if (!inserted.current) return;
+    document.getElementById(`cue-${inserted.current}`)?.focus();
+    inserted.current = null;
+  }, [scene.events]);
+
   function insert(cues: Cue[]) {
+    inserted.current = cues[0]?.id ?? null;
     onEdit({ ...scene, events: [...scene.events, ...cues] });
   }
 
@@ -274,26 +286,14 @@ export function SceneEditor({ scene, index, count, options, earlier, issues, aud
           ))}</ul>
         </details>
       )}
-      <ol className="cue-list">
-        {scene.events.map((cue, cueIndex) => (
-          <CueRow key={keys[cueIndex]} cue={cue} index={cueIndex} count={scene.events.length}
-            earlier={[...earlier, ...scene.events.slice(0, cueIndex).map(cue => cue.id)]}
-            options={options} audio={audio} issues={here.filter(issue => issue.path[4] === "events" && issue.path[5] === cueIndex)}
-            onEdit={change => onEdit({
-              ...scene, events: scene.events.map((event, position) => position === cueIndex ? { ...event, ...change } : event),
-            })}
-            onMove={offset => onEdit({ ...scene, events: moved(scene.events, cueIndex, offset) })}
-            onRemove={() => onEdit({ ...scene, events: scene.events.filter((_, position) => position !== cueIndex) })} />
-        ))}
-      </ol>
       <div className="actions cue-tools">
         <label className="field">
-          <span>Cue type</span>
+          <span>Event type</span>
           <select value={type} onChange={event => setType(event.target.value as CueType)}>
             {Object.entries(cueLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
           </select>
         </label>
-        <button type="button" className="button secondary" onClick={() => insert([newCue(type, options)])}>Add cue</button>
+        <button type="button" className="button secondary" onClick={() => insert([newCue(type, options)])}>Add event</button>
         <button type="button" className="button quiet" aria-expanded={pasting} onClick={() => setPasting(!pasting)}>Paste text</button>
       </div>
       {pasting && (
@@ -313,6 +313,18 @@ export function SceneEditor({ scene, index, count, options, earlier, issues, aud
           </div>
         </div>
       )}
+      {!!scene.events.length && <ol className="cue-list">
+        {scene.events.map((cue, cueIndex) => (
+          <CueRow key={keys[cueIndex]} cue={cue} index={cueIndex} count={scene.events.length}
+            earlier={[...earlier, ...scene.events.slice(0, cueIndex).map(cue => cue.id)]}
+            options={options} audio={audio} issues={here.filter(issue => issue.path[4] === "events" && issue.path[5] === cueIndex)}
+            onEdit={change => onEdit({
+              ...scene, events: scene.events.map((event, position) => position === cueIndex ? { ...event, ...change } : event),
+            })}
+            onMove={offset => onEdit({ ...scene, events: moved(scene.events, cueIndex, offset) })}
+            onRemove={() => onEdit({ ...scene, events: scene.events.filter((_, position) => position !== cueIndex) })} />
+        ))}
+      </ol>}
     </section>
   );
 }

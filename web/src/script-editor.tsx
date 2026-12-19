@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError } from "./api";
 import type { Cue, EpisodeScript, FieldIssue, Production } from "./api";
 import { AudioEditor } from "./audio-editor";
-import { ErrorMessage, errorMessage } from "./components";
+import { assetIdFromFilename, ErrorMessage, errorMessage } from "./components";
 import { RenderPanel } from "./render-panel";
 import { IssueList, moved, sceneKeys, SceneEditor } from "./script-fields";
 import { SynthesisEditor } from "./synthesis-editor";
@@ -203,9 +203,8 @@ function ScriptEditor({ initial, project, episode, onDirty }: {
     setError(undefined);
     setStatus("Importing audio…");
     try {
-      const { id } = await api.uploadWav(project, file);
-      const stem = file.name.replace(/\.wav$/i, "").normalize("NFKD").toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "audio";
+      const { id } = await api.uploadAudio(project, file);
+      const stem = assetIdFromFilename(file.name);
       const asset = base.options.assets.includes(stem) ? `${stem}-${id.slice(0, 8)}` : stem;
       const updated = await api.registerAsset(project, episode, base.revision, asset, id);
       setBase(updated);

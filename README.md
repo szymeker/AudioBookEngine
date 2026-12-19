@@ -229,7 +229,9 @@ After explicit approval, call `generate_sound_effect(episode, effect, max_credit
 
 ### Recover an interrupted request
 
-Each request is recorded in `.audiobook/state.sqlite3` before submission. A timeout, process crash, unusable response or usage discrepancy stops the batch. Submitted requests hold their estimated credits or the higher reported amount until reconciled, and further paid runs in the project are blocked. The next paid or reconciliation operation can release reservations that were never submitted.
+Each request is recorded in `.audiobook/state.sqlite3` before submission. When usable audio is saved and the reported credits are at or below the estimate, the engine settles the request at the reported amount and continues the batch. A timeout, process crash, unusable response, missing usage or charge above the estimate stops the batch. Unresolved requests hold their estimated credits or the higher reported amount until reconciled, and further paid runs in the project are blocked. The next paid or reconciliation operation can release reservations that were never submitted.
+
+In Studio, open **Review generation** and use **Reconcile outstanding synthesis** to compare the estimate with the reported credits, verify the amount in provider history, and confirm the actual credits. Studio preserves any saved take and updates the review for the remaining dialogue.
 
 ```bash
 ./audiobook reconcile S01E01
@@ -243,7 +245,7 @@ Match the unresolved request against the account history using the provider requ
 
 1. Use a disposable project with `language: pl`, a short dialogue line such as “Jak brzmią te kroki?” and an authorized voice. Confirm that your account permits the intended audiobook use, the voice and model support Polish, and the account enables the chosen output format. Review the applicable terms and confirm whether provider history is available for reconciliation. [ElevenLabs terms](https://elevenlabs.io/terms-of-use) · [ElevenLabs Create speech reference](https://elevenlabs.io/docs/api-reference/text-to-speech/convert/)
 2. Verify the account's API credit rate and how its usage appears in the provider response and history. Enter the dated rate for the chosen model and the approved episode budget. Run `estimate DEMO F001` to inspect the charge for one request. [ElevenAPI pricing](https://elevenlabs.io/pricing/api) · [ElevenLabs usage response headers](https://elevenlabs.io/docs/api-reference/introduction/)
-3. After the operator explicitly approves the spend, set `ELEVENLABS_API_KEY` through the shell or a secret manager and run `./audiobook retake DEMO F001 --variants 1 --max-credits "${RUN_CREDITS:?set an approved run cap}"` against the disposable project. Check the stored WAV for Polish pronunciation and compare the estimated and recorded credits with account history. Use `reconcile` for any discrepancy before another paid request.
+3. After the operator explicitly approves the spend, set `ELEVENLABS_API_KEY` through the shell or a secret manager and run `./audiobook retake DEMO F001 --variants 1 --max-credits "${RUN_CREDITS:?set an approved run cap}"` against the disposable project. Check the stored WAV for Polish pronunciation and compare the estimated and recorded credits with account history. Use `reconcile` for unresolved requests before another paid request.
 
 Routine tests use a fake service with networking disabled.
 

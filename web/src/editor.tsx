@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import { api, ApiError, modeLabels } from "./api";
 import type { CastMember, Episode, Mode, Project } from "./api";
 import { ErrorMessage, errorMessage, identifierPattern, ModeField } from "./components";
+import { ProjectNavigation } from "./project-navigation";
 
 type Section = "settings" | "episodes" | "cast";
 type Save = (section: Section, update: () => Promise<Project>, message: string) => Promise<boolean>;
@@ -344,6 +345,7 @@ export function ProjectEditor({ initialProject, onUpdate }: {
         <div>
           <h1>{project.title}</h1>
           <p>{episodes} {episodes === 1 ? "episode" : "episodes"} · {castSize} {castSize === 1 ? "cast member" : "cast members"}</p>
+          <ProjectNavigation project={project.id} current="overview" />
         </div>
         <p className="save-status" role="status">{status}</p>
       </header>

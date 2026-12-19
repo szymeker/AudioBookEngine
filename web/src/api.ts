@@ -110,6 +110,48 @@ export interface CueTakes {
   issue: string | null;
 }
 
+interface CueLocation {
+  episode: Episode;
+  scene_id: string;
+  cue_id: string;
+}
+
+export interface ProjectAsset {
+  id: string;
+  file_name: string | null;
+  local_audio: boolean;
+  prompt: string | null;
+  versions: { id: number; current: boolean }[];
+  uses: (CueLocation & { kind: "sfx" | "ambience" | "music" })[];
+  rooms: string[];
+}
+
+export interface CastLine extends CueLocation {
+  kind: "dialogue" | "recording";
+  text: string;
+  emotion: string | null;
+  takes: (Omit<Take, "compatible"> & { compatible: boolean | null })[];
+  active_id: number | null;
+  locked: boolean;
+}
+
+export interface ProjectCastMember extends CastMember {
+  id: string;
+  lines: CastLine[];
+}
+
+interface ProjectBrowser extends Summary {
+  script_issues: Episode[];
+}
+
+export interface AssetBrowser extends ProjectBrowser {
+  assets: ProjectAsset[];
+}
+
+export interface CastBrowser extends ProjectBrowser {
+  cast: ProjectCastMember[];
+}
+
 export interface CueRange {
   id: string;
   type: CueType;
@@ -139,6 +181,17 @@ export interface SynthesisJob {
   id: string;
   status: "review" | "running" | "cancelling" | "cancelled" | "completed" | "failed";
   message: string | null;
+}
+
+export interface OutstandingSynthesis {
+  id: number;
+  episode: string;
+  line_id: string;
+  submitted_at: string;
+  estimated_credits: number;
+  reported_credits: number | null;
+  provider_request_id: string | null;
+  take_id: number | null;
 }
 
 export type RenderKind = "scene" | "episode" | "release";
@@ -181,7 +234,7 @@ async function send(path: string, signal?: AbortSignal, method = "GET", body?: o
     response = await fetch(`/api/v1${path}`, {
       signal,
       method,
-      headers: body ? { "Content-Type": upload ? "audio/wav" : "application/json", "X-Audiobook-Studio": "1" } : undefined,
+      headers: body ? { "Content-Type": upload ? body.type : "application/json", "X-Audiobook-Studio": "1" } : undefined,
       body: upload ? body : body && JSON.stringify(body),
     });
   } catch (error) {
@@ -227,6 +280,9 @@ function renderPath(id: string, episode: string) {
 export const api = {
   list: (signal?: AbortSignal) => request<Library>("/projects", signal),
   get: (id: string, signal?: AbortSignal) => request<Project>(projectPath(id), signal),
+  assets: (id: string, signal?: AbortSignal) => request<AssetBrowser>(`${projectPath(id)}/assets`, signal),
+  cast: (id: string, signal?: AbortSignal) => request<CastBrowser>(`${projectPath(id)}/cast`, signal),
+  assetUrl: (id: string, asset: string) => `/api/v1${projectPath(id)}/assets/${encodeURIComponent(asset)}/audio`,
   create: (title: string, mode: Mode) => request<Project>("/projects", undefined, "POST", { title, mode }),
   update: (project: Project, changes: Partial<Pick<Project, "title" | "mode" | "cast">>) =>
     request<Project>(projectPath(project.id), undefined, "PATCH", { revision: project.revision, ...changes }),
@@ -248,8 +304,12 @@ export const api = {
     request<{ production: Production; issues: FieldIssue[] }>(
       `${scriptPath(id, episode)}/import`, undefined, "POST", { format, text, markdown },
     ),
-  uploadWav: (id: string, file: File) =>
-    request<{ id: string }>(`${projectPath(id)}/media`, undefined, "POST", file),
+  uploadAudio: (id: string, file: File) => {
+    const type = /\.mp3$/i.test(file.name) || file.type === "audio/mpeg" ? "audio/mpeg" : "audio/wav";
+    return request<{ id: string }>(`${projectPath(id)}/media`, undefined, "POST", file.slice(0, file.size, type));
+  },
+  addAsset: (id: string, name: string, media_id: string) =>
+    request<ProjectAsset>(`${projectPath(id)}/assets`, undefined, "POST", { name, media_id }),
   registerAsset: (id: string, episode: string, revision: string, name: string, media_id: string) =>
     request<EpisodeScript>(`${audioPath(id, episode)}/assets`, undefined, "POST", { revision, name, media_id }),
   cueTakes: (id: string, episode: string, cue: string, revision: string, signal?: AbortSignal) =>
@@ -274,6 +334,13 @@ export const api = {
     request<SynthesisJob>(`${audioPath(id, episode)}/synthesis/${reviewId}`, signal),
   cancelSynthesis: (id: string, episode: string, reviewId: string) =>
     request<SynthesisJob>(`${audioPath(id, episode)}/synthesis/${reviewId}/cancel`, undefined, "POST", {}),
+  outstandingSynthesis: (id: string, signal?: AbortSignal) =>
+    request<OutstandingSynthesis[]>(`${projectPath(id)}/synthesis/requests`, signal),
+  settleSynthesis: (id: string, row: OutstandingSynthesis, confirmed_credits: number) =>
+    request<{ confirmed_credits: number; take_id: number | null }>(
+      `${projectPath(id)}/synthesis/requests/${row.id}`, undefined, "POST",
+      { episode: row.episode, confirmed_credits },
+    ),
   renders: (id: string, episode: string, signal?: AbortSignal) => request<RenderJob[]>(renderPath(id, episode), signal),
   startRender: (id: string, episode: string, revision: string, kind: RenderKind, scene_id?: string) =>
     request<RenderJob>(renderPath(id, episode), undefined, "POST", { revision, kind, scene_id }),

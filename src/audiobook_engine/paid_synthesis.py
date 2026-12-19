@@ -264,22 +264,22 @@ def submit_reserved(
             library.spend.record_response(request_id, credits, response.usage.request_id)
 
         audio = response.wav(submission.output_format)
-        matches = credits == request.estimated_credits
+        settled_credits = credits if credits is not None and credits <= request.estimated_credits else None
         with TakeLibrary.open(root) as library:
             take = library.store(
                 request.episode, request.line_id, "synthesis", request.fingerprint, audio,
                 request_json=request.request_json,
             )
-            library.spend.save_result(request_id, take.id, credits if matches else None)
-        if credits is None or not matches:
+            library.spend.save_result(request_id, take.id, settled_credits)
+        if settled_credits is None:
             reported = "no credit usage" if credits is None else f"{credits} credits"
             raise TakeError(f"Provider reported {reported}; estimated {request.estimated_credits}. Saved take {take.id}.")
     except (TakeError, OSError) as exc:
         raise TakeError(f"{request.line_id}, request {request_id}: {exc} Reconcile the request before continuing.") from None
-    return take, credits
+    return take, settled_credits
 
 
-def pending_synthesis(root: Path, episode: str) -> tuple[SpendRequest, ...]:
+def pending_synthesis(root: Path, episode: str | None = None) -> tuple[SpendRequest, ...]:
     with TakeLibrary.open(root) as library:
         return library.spend.unresolved(episode)
 

@@ -209,7 +209,7 @@ export function AudioEditor({
               <input type="file" accept=".wav,audio/wav" onChange={event => {
                 const file = event.target.files?.[0];
                 if (file) void run(async () => {
-                  const media = await api.uploadWav(project, file);
+                  const media = await api.uploadAudio(project, file);
                   setTakes(await api.changeTake(project, episode, cue.id, revision, {
                     action: "import", media_id: media.id, label: file.name.slice(0, 200),
                   }));

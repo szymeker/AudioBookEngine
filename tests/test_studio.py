@@ -4,7 +4,9 @@ import wave
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import numpy as np
 import pytest
+import soundfile as sf
 import yaml
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
@@ -38,6 +40,28 @@ def wav_bytes():
         audio.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
         audio.writeframes(b"\x00\x00" * 32)
     return output.getvalue()
+
+
+def test_add_asset_directly_to_project_without_episodes(client):
+    root, _ = create_project(client)
+    audio = wav_bytes()
+
+    def stage():
+        response = client.post(f"{root}/media", content=audio, headers={**WRITE, "Content-Type": "audio/wav"})
+        assert response.status_code == 201, response.text
+        return response.json()["id"]
+
+    payload = {"name": "room-tone", "media_id": stage()}
+    assert client.post(f"{root}/assets", json=payload).status_code == 403
+    change = client.post(f"{root}/assets", json=payload, headers=WRITE)
+    assert change.status_code == 201, change.text
+    assert change.json()["id"] == "room-tone"
+    assert client.post(f"{root}/assets", json=payload, headers=WRITE).json() == change.json()
+
+    duplicate = client.post(f"{root}/assets", json={**payload, "media_id": stage()}, headers=WRITE)
+    assert duplicate.status_code == 409 and duplicate.json()["error"]["code"] == "asset_exists"
+    assert client.get(f"{root}/assets").json()["assets"] == [change.json()]
+    assert client.get(f"{root}/assets/room-tone/audio").content == audio
 
 
 def test_project_library_workflow(client, tmp_path):
@@ -241,6 +265,38 @@ def test_uploads_are_bounded_validated_and_served_by_project_id(client, tmp_path
     saved.unlink()
     saved.symlink_to(escaped)
     assert client.get(location).status_code == 404
+
+
+def test_mp3_upload_converts_to_playable_asset(client, tmp_path, monkeypatch):
+    root, _ = create_project(client)
+    sample_rate = 44100
+    tone = 0.25 * np.sin(2 * np.pi * 440 * np.arange(4410) / sample_rate)
+    mp3 = io.BytesIO()
+    sf.write(mp3, tone, sample_rate, format="MP3")
+    headers = {**WRITE, "Content-Type": "audio/mpeg"}
+    for invalid in (b"invalid MP3", wav_bytes()):
+        assert client.post(f"{root}/media", content=invalid, headers=headers).status_code == 422
+    with monkeypatch.context() as limited:
+        limited.setattr("audiobook_engine.studio.media.MAX_CONVERTED_PCM_BYTES", 16)
+        assert client.post(f"{root}/media", content=mp3.getvalue(), headers=headers).status_code == 413
+    assert not list(tmp_path.glob("*/.audiobook/studio-uploads/*"))
+
+    staged = client.post(f"{root}/media", content=mp3.getvalue(), headers=headers)
+    assert staged.status_code == 201, staged.text
+    data = staged.json()
+    saved = client.get(staged.headers["location"])
+    assert saved.headers["content-type"] == "audio/wav"
+    assert data == {
+        "id": data["id"], "content_type": "audio/wav", "size_bytes": len(saved.content),
+        "frames": len(tone), "channels": 1, "sample_rate": sample_rate,
+    }
+    with sf.SoundFile(io.BytesIO(saved.content)) as wav:
+        assert (wav.format, wav.subtype, wav.samplerate, wav.channels) == ("WAV", "PCM_24", sample_rate, 1)
+        np.testing.assert_allclose(wav.read(), sf.read(io.BytesIO(mp3.getvalue()))[0], atol=2 ** -23)
+    registered = client.post(f"{root}/assets", json={"name": "tone", "media_id": data["id"]}, headers=WRITE)
+    assert registered.status_code == 201, registered.text
+    assert registered.json()["file_name"].endswith(".wav")
+    assert client.get(f"{root}/assets/tone/audio").content == saved.content
 
 
 def test_serves_local_bundle_and_launcher_selects_workspace(tmp_path, monkeypatch):

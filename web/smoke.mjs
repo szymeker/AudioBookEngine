@@ -119,6 +119,14 @@ function sceneAt(page, position) {
   return page.getByRole("region", { name: `Scene ${position}`, exact: true });
 }
 
+async function uploadEffect(cue, file) {
+  const input = cue.getByLabel("Audio file (WAV or MP3)", { exact: true });
+  assert.equal(await input.isVisible(), false);
+  await cue.locator("summary", { hasText: "Import sound effect audio" }).click();
+  await input.waitFor();
+  await input.setInputFiles(file);
+}
+
 async function verifyScriptEditor(page, manifest) {
   await addCharacter(page, "guide", "Guide");
   const configured = await readFile(manifest, "utf8");
@@ -130,16 +138,20 @@ async function verifyScriptEditor(page, manifest) {
   await page.getByRole("heading", { name: "The first chapter" }).waitFor();
   await page.getByRole("button", { name: "Add scene" }).click();
   const first = sceneAt(page, 1);
-  await first.getByRole("button", { name: "Add cue" }).click();
+  await first.getByRole("button", { name: "Add event" }).click();
   const dialogue = first.getByRole("listitem", { name: "Cue 1 · Dialogue" });
+  assert(await dialogue.evaluate(element => document.activeElement === element));
   await page.getByRole("button", { name: "Save script" }).click();
   await dialogue.getByRole("alert").getByText(/should match pattern/).waitFor();
   await dialogue.getByLabel("Dialogue text").fill("Czy słyszysz echo?");
   await dialogue.getByLabel("Speaker").selectOption("guide");
   await dialogue.getByLabel("Emotion").selectOption("curious");
   await first.getByLabel("Scene room").selectOption("hallway");
-  await first.getByLabel("Cue type").selectOption("pause");
-  await first.getByRole("button", { name: "Add cue" }).click();
+  await first.getByLabel("Event type").selectOption("pause");
+  await first.getByRole("button", { name: "Add event" }).click();
+  assert.equal(await first.getByRole("listitem", { name: "Cue 2 · Pause" }).evaluate(
+    element => getComputedStyle(element).borderTopWidth,
+  ), "2px");
   await first.getByLabel("Pause (ms)").fill("0");
   await page.getByRole("button", { name: "Save script" }).click();
   await first.getByRole("listitem", { name: "Cue 2 · Pause" }).getByText(/greater than 0/).waitFor();
@@ -151,8 +163,8 @@ async function verifyScriptEditor(page, manifest) {
   await second.getByRole("button", { name: "Paste text" }).click();
   await second.getByLabel("Text to paste").fill("   Spróbujmy jeszcze raz.\n\nCo słyszysz?  ");
   await second.getByRole("button", { name: "Add pasted lines" }).click();
-  await second.getByLabel("Cue type").selectOption("environment");
-  await second.getByRole("button", { name: "Add cue" }).click();
+  await second.getByLabel("Event type").selectOption("environment");
+  await second.getByRole("button", { name: "Add event" }).click();
   await second.getByRole("listitem", { name: "Cue 3 · Room change" }).getByLabel("Room").selectOption("hallway");
   await second.getByRole("button", { name: "Move scene 2 up" }).click();
   await saveScript(page);
@@ -247,9 +259,15 @@ async function verifyAudioEditor(page, project, demo) {
   const cue = id => page.locator(`#cue-${id}`);
   const fixture = (directory, file) => join(demo, directory, file);
   const audio = page.getByRole("region", { name: "Audio audition" });
+  const mp3 = join(scratch, "footsteps.MP3");
+  await exec(join(root, ".venv/bin/python"), [
+    "-c", "import soundfile as sf, sys; sf.write(sys.argv[2], *sf.read(sys.argv[1]), format='MP3')",
+    fixture("media", "footsteps.wav"), mp3,
+  ]);
+  const mp3File = { name: "footsteps.MP3", mimeType: "application/octet-stream", buffer: await readFile(mp3) };
 
-  for (const [id, file] of [["SIG01", "biuro_intro.wav"], ["FX01", "footsteps.wav"]]) {
-    await cue(id).getByLabel("Import sound effect WAV").setInputFiles(fixture("media", file));
+  for (const [id, file] of [["SIG01", fixture("media", "biuro_intro.wav")], ["FX01", mp3File]]) {
+    await uploadEffect(cue(id), file);
     await page.getByText("Audio imported. Save the script to attach it.").waitFor();
     await saveScript(page);
   }
@@ -304,6 +322,46 @@ async function verifyAudioEditor(page, project, demo) {
   await cue("FX01").getByLabel("Anchor offset (ms)").fill("-15");
   await saveScript(page);
   assert.match(await readFile(join(project, "production.yaml"), "utf8"), /offset_ms: -15/);
+
+  await page.getByRole("link", { name: "Back to project" }).click();
+  const projectPages = page.getByRole("navigation", { name: "Project pages" });
+  await projectPages.getByRole("link", { name: "Assets" }).click();
+  await page.getByRole("heading", { name: "Assets", exact: true }).waitFor();
+  const asset = page.locator("article").filter({ hasText: "FX01" }).first();
+  const effectPlayer = asset.locator("audio");
+  await effectPlayer.evaluate(player => player.play());
+  assert.equal(await effectPlayer.evaluate(player => player.paused), false);
+
+  await page.getByRole("button", { name: "Add asset" }).click();
+  const assetForm = page.getByRole("region", { name: "New asset", exact: true });
+  await assetForm.getByLabel("Audio file (WAV or MP3)", { exact: true }).setInputFiles(mp3File);
+  assert.equal(await assetForm.getByLabel("Asset ID").inputValue(), "footsteps");
+  await assetForm.getByRole("button", { name: "Add asset", exact: true }).click();
+  await assetForm.getByRole("alert").getByText("Choose an asset ID that is not already in use.").waitFor();
+  await assetForm.getByLabel("Asset ID").fill("extra-footsteps");
+  await assetForm.getByRole("button", { name: "Add asset", exact: true }).click();
+  await page.getByText("Asset extra-footsteps added.", { exact: true }).waitFor();
+  const newPlayer = page.locator('audio[aria-label="Play extra-footsteps"]');
+  await newPlayer.evaluate(player => player.play());
+  assert.equal(await effectPlayer.evaluate(player => player.paused), true);
+  await page.reload();
+  await page.getByRole("heading", { name: "extra-footsteps", exact: true }).waitFor();
+  await projectPages.getByRole("link", { name: "Overview" }).click();
+  await page.getByRole("link", { name: "Edit script for Próba montażu" }).click();
+  await cue("FX01").locator('select option[value="extra-footsteps"]').waitFor({ state: "attached" });
+  await page.getByRole("link", { name: "Back to project" }).click();
+  await projectPages.getByRole("link", { name: "Cast" }).click();
+  await page.getByRole("heading", { name: "Cast", exact: true }).waitFor();
+  const funia = page.locator("article").filter({ has: page.getByRole("heading", { name: "Funia", exact: true }) });
+  await funia.getByText("Jak brzmią te kroki?", { exact: true }).waitFor();
+  await funia.getByText(/Alternate\.wav/).waitFor();
+  const performances = funia.locator("audio");
+  assert.equal(await performances.count(), 2);
+  await performances.nth(0).evaluate(player => player.play());
+  await performances.nth(1).evaluate(player => player.play());
+  assert.equal(await performances.nth(0).evaluate(player => player.paused), true);
+  await page.reload();
+  await page.getByText("Słyszę trzy.", { exact: true }).waitFor();
 }
 
 async function verifySynthesis(page, requests) {
@@ -312,9 +370,9 @@ async function verifySynthesis(page, requests) {
   await page.locator("#cue-F001").getByRole("button", { name: "Takes" }).click();
   await page.getByRole("button", { name: "Review retake" }).click();
   const synthesis = page.getByRole("region", { name: "Speech synthesis" });
-  await synthesis.getByLabel("Retake variants").fill("2");
+  await synthesis.getByLabel("Retake variants").fill("3");
   await synthesis.getByRole("button", { name: "Estimate retake" }).click();
-  await synthesis.getByRole("alert").getByText(/Estimated 20 credits exceed/).waitFor();
+  await synthesis.getByRole("alert").getByText(/Estimated 30 credits exceed/).waitFor();
   assert.equal(await readFile(requests, "utf8"), "");
   assert.equal(await synthesis.getByRole("button", { name: "Retake", exact: true }).count(), 0);
 
@@ -330,10 +388,26 @@ async function verifySynthesis(page, requests) {
   await retake.dblclick();
   await synthesis.getByText("Synthesis running…", { exact: true }).waitFor();
   await page.reload();
-  await synthesis.getByText("Generated 1 take using 10 credits.", { exact: true }).waitFor();
-  assert.equal(await readFile(requests, "utf8"), "1");
+  const reconciliation = synthesis.getByRole("region", { name: "Reconcile outstanding synthesis" });
+  await reconciliation.getByText("DEMO · F001 · Request 1").waitFor();
+  await reconciliation.getByText("Estimated credits", { exact: true }).waitFor();
+  await reconciliation.getByText("Reported credits", { exact: true }).waitFor();
+  assert.equal(await reconciliation.getByText("10", { exact: true }).count(), 1);
+  assert.equal(await reconciliation.getByText("13", { exact: true }).count(), 1);
+  assert.equal(await reconciliation.getByLabel("Actual credits").inputValue(), "13");
+  await reconciliation.getByLabel("Actual credits").fill("14");
   await page.locator("#cue-F001").getByRole("button", { name: "Takes" }).click();
-  await page.getByRole("region", { name: "Audio audition" }).getByText(/Take \d+ · Synthesized/).waitFor();
+  await page.getByRole("button", { name: "Review retake" }).click();
+  await reconciliation.getByRole("button", { name: "Confirm credits" }).click();
+  await synthesis.getByText("Request 1 settled at 14 credits.", { exact: true }).waitFor();
+  await reconciliation.waitFor({ state: "hidden" });
+  assert.equal(await readFile(requests, "utf8"), "1");
+  await synthesis.getByLabel("Authorize up to (credits)").fill("10");
+  await retake.click();
+  await synthesis.getByText("Generated 1 take using 3 credits.", { exact: true }).waitFor();
+  await reconciliation.waitFor({ state: "hidden" });
+  assert.equal(await readFile(requests, "utf8"), "11");
+  await page.getByRole("region", { name: "Audio audition" }).getByText(/Take \d+ · Synthesized/).first().waitFor();
 }
 
 function buildPanel(page) {
@@ -370,12 +444,12 @@ async function verifyBlankBuild(page, demo) {
   await page.getByRole("button", { name: "Add scene" }).click();
   const scene = sceneAt(page, 1);
   async function add(type, position, label) {
-    await scene.getByLabel("Cue type").selectOption(type);
-    await scene.getByRole("button", { name: "Add cue" }).click();
+    await scene.getByLabel("Event type").selectOption(type);
+    await scene.getByRole("button", { name: "Add event" }).click();
     return scene.getByRole("listitem", { name: `Cue ${position} · ${label}`, exact: true });
   }
   async function media(cue, file) {
-    await cue.getByLabel("Import sound effect WAV").setInputFiles(join(demo, "media", file));
+    await uploadEffect(cue, join(demo, "media", file));
     await page.getByText("Audio imported. Save the script to attach it.").waitFor();
   }
   async function mix(cue, label, value) {
@@ -710,7 +784,7 @@ try {
     "mode: automatic", "synthesis:", "  provider: elevenlabs", "  model: eleven_flash_v2_5",
     "  request_format: wav_24000", "  rates:", "    eleven_flash_v2_5:",
     "      as_of: '2026-12-01'", "      credits_per_character: '0.5'",
-    "budget:", "  episode_max_credits: {DEMO: 15}", "  max_variants_per_line: 3", "",
+    "budget:", "  episode_max_credits: {DEMO: 25}", "  max_variants_per_line: 3", "",
   ].join("\n");
   await writeFile(paidManifest, (await readFile(paidManifest, "utf8"))
     .replace("name: Funia\n", "name: Funia\n    voice: voice_funia\n") + paidSettings);
@@ -727,6 +801,7 @@ try {
     "os.environ['ELEVENLABS_API_KEY'] = KEY",
     "service = FakeService(Path(sys.argv[2]).read_bytes())",
     "def record_request():",
+    "    service.reported = '3' if Path(sys.argv[3]).stat().st_size else '13'",
     "    with Path(sys.argv[3]).open('a') as log:",
     "        log.write('1')",
     "    time.sleep(1)",

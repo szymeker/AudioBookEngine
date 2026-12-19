@@ -16,11 +16,13 @@ Open `/api/v1/openapi.json` on the printed loopback address for the OpenAPI cont
 
 Save dialogue or recording cues, then open **Takes** on a cue to **Import voice WAV**. The first compatible recording fills an empty cue. Additional imports appear alongside earlier recordings and synthesized takes. **Play alone** plays the source WAV. **In context** substitutes that take in a scene audition, including the surrounding cues and current mix settings. Use **Select take** and **Lock current take** to publish your choice to the CLI's take library.
 
-Use the WAV picker on a sound effect, ambience or music cue to register an asset and select it in the draft. Save the script to attach the asset. Open **Mix settings** to adjust gain, delay and fades. Choose **Overlay** under **Playback** to layer a cue with another sound, then set the anchor cue, anchor point and offset if needed.
+Choose a WAV or MP3 file from **Assets → Add asset** or from the audio picker on a sound effect, ambience or music cue. Studio converts MP3s to WAV on import. Importing from a cue also selects the asset in the draft. Save the script to attach the asset. Open **Mix settings** to adjust gain, delay and fades. Choose **Overlay** under **Playback** to layer a cue with another sound, then set the anchor cue, anchor point and offset if needed.
 
 **Load scene waveform** plays the saved scene mix. Select a cue marker or seek on the waveform to find its script cue. Use **Seek waveform** on a script cue to move playback back to its start. The audition lists any unavailable cues it skipped. Keep the project's `.audiobook/` directory when moving or backing up the project. It contains the take database, take WAVs and imported assets referenced by the script.
 
 In hybrid and automatic projects, use **Review generation** for missing dialogue or **Review retake** for alternatives to a line. Studio shows the planned lines, estimated credits, any configured monetary price and the remaining episode budget. Enter a run cap and use **Generate** or **Retake** to authorize that review. The server checks the current script, dated rate, episode budget and variant limit again before submitting. One review can start at most one run. Refreshing Studio during a run reconnects to its status. **Cancel synthesis** stops pending requests and preserves completed takes and any unresolved spend. Provider credentials stay in the local server's environment.
+
+When usable audio is saved and the reported credits are at or below the estimate, Studio settles the request at the reported amount and continues generation. When synthesis stops with outstanding requests, **Reconcile outstanding synthesis** lists the project-wide requests with their estimated and reported credits, submission time, provider request ID when available, and any saved take. Check ElevenLabs history, enter the verified amount in **Actual credits**, and select **Confirm credits**. Studio keeps the saved audio and refreshes the open estimate after the final request is settled. Authorize the new estimate to generate the remaining dialogue.
 
 ## Build and release an episode
 
@@ -75,6 +77,10 @@ All routes below are relative to `/api/v1`.
 | `GET /projects` | | Project summaries and issues for unreadable workspace entries |
 | `POST /projects` | `title`, optional `mode` | `201` with project details and `Location` |
 | `GET /projects/{project_id}` | | Project details with `revision`, `cast` and ordered `episodes` |
+| `GET /projects/{project_id}/assets` | | Registered audio assets, script uses and stored sound-effect versions |
+| `POST /projects/{project_id}/assets` | Asset `name` and staged WAV `media_id` | `201` with the registered local asset. An existing asset with the same ID is preserved. |
+| `GET /projects/{project_id}/assets/{asset_id}/audio` | Optional `Range` header for browser-supported files | Audio for a registered local asset |
+| `GET /projects/{project_id}/cast` | | Characters, scripted lines and stored take variants across episodes |
 | `PATCH /projects/{project_id}` | `revision` and any of `title`, `mode`, `cast` | Updated project details. `cast`, when supplied, is the full map from character ID to `name` and optional `voice`. Characters referenced by production scripts must stay in the cast. |
 | `POST /projects/{project_id}/episodes` | `revision`, `id`, `title` | `201` with updated project details |
 | `PATCH /projects/{project_id}/episodes/{episode_id}` | `revision`, `title` | Updated project details |
@@ -82,7 +88,7 @@ All routes below are relative to `/api/v1`.
 | `GET /projects/{project_id}/episodes/{episode_id}/script` | | Script revision, editable production, saved YAML, editor choices and any validation issues |
 | `POST /projects/{project_id}/episodes/{episode_id}/script/import` | `format` (`markdown` or `yaml`), `text`, optional companion `markdown` with YAML | Draft production and issues. Import prepares a draft in memory. |
 | `PUT /projects/{project_id}/episodes/{episode_id}/script` | `revision`, edited `production`, imported `markdown` if it accompanies the draft | Saved script and new revision |
-| `POST /projects/{project_id}/media` | Raw `audio/wav` body | `201` with media ID, size, frames, channels, sample rate and `Location` |
+| `POST /projects/{project_id}/media` | Raw `audio/wav` or `audio/mpeg` body | `201` with media ID, stored WAV size, frames, channels, sample rate and `Location` |
 | `GET /projects/{project_id}/media/{media_id}` | Optional `Range` header | Staged WAV bytes |
 | `POST /projects/{project_id}/episodes/{episode_id}/audio/assets` | Script `revision`, uploaded `media_id` and asset `name` | Updated script revision and asset choices |
 | `GET /projects/{project_id}/episodes/{episode_id}/audio/cues/{cue_id}/takes` | Script `revision` query parameter | Candidate takes, active take and lock state |
@@ -93,6 +99,8 @@ All routes below are relative to `/api/v1`.
 | `POST /projects/{project_id}/episodes/{episode_id}/audio/synthesis/{review_id}` | Explicit `max_credits` | `202` with job status for this review |
 | `GET /projects/{project_id}/episodes/{episode_id}/audio/synthesis/{review_id}` | | Current job status and outcome |
 | `POST /projects/{project_id}/episodes/{episode_id}/audio/synthesis/{review_id}/cancel` | Empty JSON object | Cancels pending synthesis requests |
+| `GET /projects/{project_id}/synthesis/requests` | None | Lists unresolved synthesis requests across the project |
+| `POST /projects/{project_id}/synthesis/requests/{request_id}` | Episode ID and confirmed credits | Records verified credits and preserves any saved take |
 | `GET /projects/{project_id}/episodes/{episode_id}/renders` | | Recent render jobs with progress, cue diagnostics and revision status |
 | `POST /projects/{project_id}/episodes/{episode_id}/renders` | Script `revision`, `kind` and `scene_id` for `scene` jobs | `202` with a persisted scene, episode or release job |
 | `POST /projects/{project_id}/episodes/{episode_id}/renders/{job_id}/cancel` | Empty JSON object | Stops pending work for the render |
@@ -101,4 +109,4 @@ All routes below are relative to `/api/v1`.
 | `GET /projects/{project_id}/episodes/{episode_id}/renders/{job_id}/files/{name}` | Optional `Range` header | Render artifact for review |
 | `GET /projects/{project_id}/episodes/{episode_id}/renders/{job_id}/downloads/{name}` | Optional `Range` header | Individual file from the exported release |
 
-Uploads accept mono or stereo RIFF/WAVE PCM recordings (integer or floating point) up to 64 MiB. The server validates the data and assigns its own filename. Use the takes or asset route to attach a staged upload.
+Uploads accept mono or stereo RIFF/WAVE PCM (integer or floating point) and MP3 files up to 64 MiB. Studio converts MP3s to 24-bit PCM WAV at the original sample rate and channel count, with a 512 MiB limit on decoded samples. The server validates uploads and assigns its own filename. Use the takes or asset route to attach a staged upload.

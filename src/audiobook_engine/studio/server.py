@@ -18,14 +18,16 @@ from starlette.exceptions import HTTPException
 
 from audiobook_engine.script import Identifier, SHA256
 from audiobook_engine.studio.audio import EpisodeAudio
+from audiobook_engine.studio.browse import ProjectBrowser
 from audiobook_engine.studio.contracts import (
-    AuditionRequest, CreditAuthorization, CueTakes, EpisodeAdd, EpisodeOrder, EpisodeRename, EpisodeScript,
+    AssetBrowser, AuditionRequest, CastBrowser, CreditAuthorization, CreditConfirmation, CueTakes,
+    EpisodeAdd, EpisodeOrder, EpisodeRename, EpisodeScript,
     ErrorResponse, FieldIssue, ImportedScript, MediaID, MediaUpload, MixApproval, ProjectCreate, ProjectDetails, ProjectID,
-    ProjectList, ProjectUpdate, RegisterAsset, RenderRequest, RenderStatus, RevisionRequest,
+    ProjectAsset, ProjectList, ProjectUpdate, RegisterAsset, RegisterProjectAsset, RenderRequest, RenderStatus, RevisionRequest,
     ScriptImport, ScriptSave, StudioError, SynthesisQuote,
-    SynthesisReview, SynthesisStatus, TakeChange, TakeID,
+    SynthesisRequest, SynthesisReview, SynthesisSettlement, SynthesisStatus, TakeChange, TakeID,
 )
-from audiobook_engine.studio.media import WAV_TYPE, media_path, upload_wav
+from audiobook_engine.studio.media import MP3_TYPE, WAV_TYPE, media_path, upload_audio
 from audiobook_engine.studio.rendering import StudioRendering
 from audiobook_engine.studio.scripts import EpisodeScripts
 from audiobook_engine.studio.synthesis import StudioSynthesis
@@ -60,6 +62,7 @@ def create_app(
     workspace = Workspace(workspace_root)
     scripts = EpisodeScripts(workspace)
     audio = EpisodeAudio(scripts)
+    browser = ProjectBrowser(audio)
     synthesis = StudioSynthesis(audio)
     rendering = StudioRendering(audio)
     authority = f"{HOST}:{port}"
@@ -152,6 +155,22 @@ def create_app(
     def get_project(project_id: ProjectID) -> ProjectDetails:
         return workspace.get(project_id)
 
+    @api.get("/projects/{project_id}/assets", responses=_responses(404, 422))
+    def get_assets(project_id: ProjectID) -> AssetBrowser:
+        return browser.assets(project_id)
+
+    @api.post("/projects/{project_id}/assets", status_code=201, dependencies=write, responses=_responses(404, 409))
+    def add_asset(project_id: ProjectID, payload: RegisterProjectAsset) -> ProjectAsset:
+        return browser.add_asset(project_id, payload)
+
+    @api.get("/projects/{project_id}/assets/{asset_id}/audio", response_class=FileResponse, responses=_responses(404, 422))
+    def asset_file(project_id: ProjectID, asset_id: Identifier) -> Response:
+        return browser.asset_file(project_id, asset_id)
+
+    @api.get("/projects/{project_id}/cast", responses=_responses(404, 422))
+    def get_cast(project_id: ProjectID) -> CastBrowser:
+        return browser.cast(project_id)
+
     @api.patch("/projects/{project_id}", dependencies=write, responses=_responses(404, 409))
     def update_project(project_id: ProjectID, payload: ProjectUpdate) -> ProjectDetails:
         return workspace.update(project_id, payload)
@@ -228,6 +247,18 @@ def create_app(
     def cancel_synthesis(project_id: ProjectID, episode_id: str, review_id: MediaID) -> SynthesisStatus:
         return synthesis.cancel(project_id, episode_id, review_id)
 
+    requests_path = "/projects/{project_id}/synthesis/requests"
+
+    @api.get(requests_path, responses=_responses(404, 409))
+    def outstanding_synthesis(project_id: ProjectID) -> list[SynthesisRequest]:
+        return synthesis.outstanding(project_id)
+
+    @api.post(f"{requests_path}/{{request_id}}", dependencies=write, responses=_responses(404, 409))
+    def settle_synthesis(
+        project_id: ProjectID, request_id: TakeID, payload: CreditConfirmation,
+    ) -> SynthesisSettlement:
+        return synthesis.settle(project_id, request_id, payload)
+
     render_path = "/projects/{project_id}/episodes/{episode_id}/renders"
     job_path = f"{render_path}/{{job_id}}"
 
@@ -270,10 +301,11 @@ def create_app(
         responses=_responses(404, 413, 415),
         openapi_extra={"requestBody": {"required": True, "content": {
             WAV_TYPE: {"schema": {"type": "string", "format": "binary"}},
+            MP3_TYPE: {"schema": {"type": "string", "format": "binary"}},
         }}},
     )
-    async def stage_wav(project_id: ProjectID, request: Request, response: Response) -> MediaUpload:
-        media = await upload_wav(request, workspace, project_id)
+    async def stage_audio(project_id: ProjectID, request: Request, response: Response) -> MediaUpload:
+        media = await upload_audio(request, workspace, project_id)
         response.headers["Location"] = f"{API}/projects/{project_id}/media/{media.id}"
         return media
 

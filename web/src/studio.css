@@ -141,6 +141,20 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .page-header p { margin: 10px 0 0; color: var(--muted); font-size: .97rem; }
 .page-header .save-status { color: #546345; font-size: .86rem; text-align: right; }
 .save-status:empty { display: none; }
+.project-nav { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 16px; }
+.project-nav a { padding: 6px 12px; border-radius: 6px; font-size: .9rem; font-weight: 650; text-decoration: none; }
+.project-nav a:hover { background: #ebe2de; }
+.project-nav a[aria-current] { color: var(--accent-deep); background: #f0dfd8; }
+.browser-list { display: grid; gap: 16px; }
+.browser-card { display: grid; gap: 8px; overflow-wrap: anywhere; }
+.browser-meta, .browser-uses, .browser-audio-list small { color: var(--muted); font-size: .86rem; }
+.browser-text { white-space: pre-wrap; }
+.browser-uses { margin: 0; padding-left: 1.25rem; }
+.browser-lines, .browser-audio-list { display: grid; gap: 10px; padding: 0; margin: 0; list-style: none; }
+.browser-lines > li { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; }
+.browser-audio-list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
+.browser-audio-list li { display: grid; align-content: start; gap: 4px; padding: 10px; border-radius: 8px; background: var(--background); }
+.browser-card audio { display: block; width: 100%; max-width: 440px; }
 .panel {
   min-width: 0;
   padding: clamp(16px, 2.4vw, 26px);
@@ -230,11 +244,11 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .scene-title, .cue-heading > div:first-child { display: grid; gap: 3px; min-width: 0; }
 .scene-title code, .cue-heading code, .cue-heading small { color: var(--muted); font-size: .77rem; overflow-wrap: anywhere; }
 .cue-list { list-style: none; padding: 0; margin: 16px 0 0; }
-.cue { padding: 13px 0; border-top: 1px solid #ebe2de; }
+.cue { padding: 16px 0; border-top: 2px solid #ac9b97; }
 .cue-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: 8px; }
 .cue-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 9px; }
 .cue-text { grid-column: 1 / -1; }
-.cue-tools { align-items: end; }
+.cue-tools { align-items: end; margin-top: 16px; padding: 12px; border-radius: 8px; background: var(--background); }
 .cue-tools .button { min-height: 40px; }
 .script-issues { padding-left: 29px; }
 .scene-directions { margin-top: 12px; color: var(--muted); }
@@ -271,8 +285,9 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   overflow-wrap: anywhere;
 }
 .take-row > div:first-child { display: grid; gap: 4px; min-width: 0; }
-.cue-audio-actions:not(:empty), .cue-mix { margin-top: 12px; }
-.cue-mix summary { color: var(--muted); font-size: .9rem; cursor: pointer; }
+.cue-audio-actions:not(:empty), .cue-mix, .cue-import { margin-top: 12px; }
+.cue-mix summary, .cue-import summary { color: var(--muted); font-size: .9rem; cursor: pointer; }
+.cue-import > .field { margin-top: 8px; }
 .check-field { display: flex; align-items: center; gap: 8px; align-self: end; min-height: 40px; }
 .cue-playing { outline: 2px solid #718c78; outline-offset: 7px; border-radius: 2px; }
 .audition-waveform { display: grid; gap: 10px; min-width: 0; }
@@ -295,6 +310,8 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .credit-summary dt { color: var(--muted); font-size: .85rem; }
 .credit-summary dd { margin: 3px 0 0; font-size: 1.15rem; }
 .review-lines { margin: 0; padding-left: 22px; overflow-wrap: anywhere; }
+.reconciliation-request { border-top: 1px solid var(--line); padding-top: 12px; }
+.reconciliation-request h4 { margin: 0; overflow-wrap: anywhere; }
 
 @media (max-width: 1120px) {
   .collections { grid-template-columns: 1fr; }

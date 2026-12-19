@@ -8,9 +8,14 @@ from uuid import uuid4
 
 from fastapi import BackgroundTasks
 
-from audiobook_engine.paid_synthesis import Estimate, estimate_synthesis, run_paid_synthesis, validate_synthesis
+from audiobook_engine.paid_synthesis import (
+    Estimate, estimate_synthesis, pending_synthesis, reconcile_synthesis, run_paid_synthesis, validate_synthesis,
+)
 from audiobook_engine.studio.audio import EpisodeAudio, check_state, state_path
-from audiobook_engine.studio.contracts import ReviewLine, StudioError, SynthesisQuote, SynthesisReview, SynthesisStatus
+from audiobook_engine.studio.contracts import (
+    CreditConfirmation, ReviewLine, StudioError, SynthesisQuote, SynthesisRequest, SynthesisReview,
+    SynthesisSettlement, SynthesisStatus,
+)
 from audiobook_engine.studio.job_store import SynthesisJob
 from audiobook_engine.synthesis import canonical_json, fingerprint
 from audiobook_engine.take_library import TakeError, TakeLibrary
@@ -61,6 +66,34 @@ def _try_lock(root: Path) -> BinaryIO | None:
 class StudioSynthesis:
     def __init__(self, audio: EpisodeAudio):
         self.audio = audio
+
+    def outstanding(self, project_id: str) -> list[SynthesisRequest]:
+        root = self.audio.workspace.project_dir(project_id)
+        check_state(root)
+        if not state_path(root, "state.sqlite3").exists():
+            return []
+        return [
+            SynthesisRequest(
+                id=row.id, episode=row.episode, line_id=row.line_id, submitted_at=row.submitted_at,
+                estimated_credits=row.estimated_credits, reported_credits=row.reported_credits,
+                provider_request_id=row.provider_request_id, take_id=row.take_id,
+            )
+            for row in pending_synthesis(root)
+        ]
+
+    def settle(
+        self, project_id: str, request_id: int, confirmation: CreditConfirmation,
+    ) -> SynthesisSettlement:
+        root = self.audio.workspace.project_dir(project_id)
+        check_state(root)
+        if not state_path(root, "state.sqlite3").exists():
+            raise StudioError(404, "synthesis_request_not_found", "This project has no synthesis requests.")
+        lock = _try_lock(root)
+        if lock is None:
+            raise StudioError(409, "synthesis_busy", "Another Studio synthesis job is running in this project.")
+        with lock:
+            take_id = reconcile_synthesis(root, confirmation.episode, request_id, confirmation.confirmed_credits)
+        return SynthesisSettlement(confirmed_credits=confirmation.confirmed_credits, take_id=take_id)
 
     def review(self, project_id: str, episode_id: str, request: SynthesisReview) -> SynthesisQuote:
         with self.audio.compilation(project_id, episode_id, request.revision) as compilation:

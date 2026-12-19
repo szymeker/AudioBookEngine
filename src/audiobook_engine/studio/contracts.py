@@ -128,9 +128,13 @@ class EpisodeScript(StrictModel):
     issues: list[FieldIssue]
 
 
-class RegisterAsset(RevisionRequest):
+class RegisterProjectAsset(StrictModel):
     media_id: MediaID
     name: Identifier
+
+
+class RegisterAsset(RegisterProjectAsset):
+    revision: SHA256
 
 
 TakeID = Annotated[int, Field(gt=0, lt=2**53)]
@@ -152,10 +156,14 @@ class TakeChange(RevisionRequest):
         return self
 
 
-class TakeCandidate(StrictModel):
+class BrowseTake(StrictModel):
     id: TakeID
     origin: Literal["override", "synthesis"]
     label: str | None
+    compatible: bool | None
+
+
+class TakeCandidate(BrowseTake):
     compatible: bool
 
 
@@ -164,6 +172,55 @@ class CueTakes(StrictModel):
     active_id: TakeID | None
     locked: bool
     issue: str | None
+
+
+class CueLocation(StrictModel):
+    episode: EpisodeSummary
+    scene_id: Identifier
+    cue_id: Identifier
+
+
+class AssetUse(CueLocation):
+    kind: Literal["sfx", "ambience", "music"]
+
+
+class AssetVersion(StrictModel):
+    id: TakeID
+    current: bool
+
+
+class ProjectAsset(StrictModel):
+    id: str
+    file_name: str | None = None
+    local_audio: bool = False
+    prompt: str | None = None
+    versions: list[AssetVersion] = Field(default_factory=list)
+    uses: list[AssetUse] = Field(default_factory=list)
+    rooms: list[Identifier] = Field(default_factory=list)
+
+
+class CastLine(CueLocation):
+    kind: Literal["dialogue", "recording"]
+    text: str
+    emotion: Identifier | None = None
+    takes: list[BrowseTake] = Field(default_factory=list)
+    active_id: TakeID | None = None
+    locked: bool = False
+
+
+class ProjectCastMember(CastMember):
+    id: Identifier
+    lines: list[CastLine] = Field(default_factory=list)
+
+
+class AssetBrowser(ProjectSummary):
+    assets: list[ProjectAsset]
+    script_issues: list[EpisodeSummary]
+
+
+class CastBrowser(ProjectSummary):
+    cast: list[ProjectCastMember]
+    script_issues: list[EpisodeSummary]
 
 
 class AuditionRequest(RevisionRequest):
@@ -178,6 +235,27 @@ class SynthesisReview(RevisionRequest):
 
 class CreditAuthorization(StrictModel):
     max_credits: Annotated[int, Field(gt=0, lt=2**53)]
+
+
+class SynthesisRequest(StrictModel):
+    id: TakeID
+    episode: Identifier
+    line_id: str
+    submitted_at: str
+    estimated_credits: int
+    reported_credits: int | None
+    provider_request_id: str | None
+    take_id: TakeID | None
+
+
+class CreditConfirmation(StrictModel):
+    episode: Identifier
+    confirmed_credits: Annotated[int, Field(ge=0, lt=10**15)]
+
+
+class SynthesisSettlement(StrictModel):
+    confirmed_credits: int
+    take_id: TakeID | None
 
 
 class ReviewLine(StrictModel):

@@ -13,6 +13,7 @@ import soundfile as sf
 from fastapi.responses import FileResponse, StreamingResponse
 from starlette.background import BackgroundTask
 
+from audiobook_engine.compiler import Compilation
 from audiobook_engine.mixer import Clip, PreviewError, write_mix
 from audiobook_engine.preview import scene_range, schedule_episode
 from audiobook_engine.sound_effects import resolve_sound_effects
@@ -50,16 +51,19 @@ class EpisodeAudio:
         with self.workspace.locked_project(project_id) as project:
             compilation = self.scripts.compilation(project, episode_id, revision)
             check_state(compilation.project_root)
-            for scene in compilation.plan["scenes"]:
-                for event in scene["events"]:
-                    if event["type"] in ("dialogue", "recording"):
-                        self.workspace._checked_path(compilation.output_dir.parent, f"overrides/{event['id']}.wav")
+            self.check_overrides(compilation)
             try:
                 yield compilation
             except TakeError as exc:
                 raise StudioError(409, "take_error", str(exc)) from exc
 
-    def _describe(self, session: TakeSession, cue_id: str) -> CueTakes:
+    def check_overrides(self, compilation: Compilation) -> None:
+        for scene in compilation.plan["scenes"]:
+            for event in scene["events"]:
+                if event["type"] in ("dialogue", "recording"):
+                    self.workspace._checked_path(compilation.output_dir.parent, f"overrides/{event['id']}.wav")
+
+    def describe(self, session: TakeSession, cue_id: str) -> CueTakes:
         result = session.resolve(cue_id)
         return CueTakes(
             candidates=[
@@ -72,7 +76,7 @@ class EpisodeAudio:
 
     def takes(self, project_id: str, episode_id: str, cue_id: str, revision: str) -> CueTakes:
         with self.compilation(project_id, episode_id, revision) as compilation, TakeSession.open(compilation) as session:
-            return self._describe(session, cue_id)
+            return self.describe(session, cue_id)
 
     def change(self, project_id: str, episode_id: str, cue_id: str, payload: TakeChange) -> CueTakes:
         with self.compilation(project_id, episode_id, payload.revision) as compilation, TakeSession.open(compilation) as session:
@@ -97,7 +101,7 @@ class EpisodeAudio:
                 session.approve(cue_id)
             else:
                 session.unlock(cue_id)
-            return self._describe(session, cue_id)
+            return self.describe(session, cue_id)
 
     def take_file(self, project_id: str, take_id: int) -> FileResponse:
         root = self.workspace.project_dir(project_id)

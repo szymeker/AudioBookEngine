@@ -10,10 +10,13 @@ import pytest
 import soundfile as sf
 from fastapi.testclient import TestClient
 
-from audiobook_engine.compiler import compile_episode
+from audiobook_engine.compiler import compile_episode, compile_script
 from audiobook_engine.preview import render_episode
+from audiobook_engine.script import SoundEffect
 from audiobook_engine.studio.server import create_app
-from paid_support import KEY, edit_project, records, service, workspace
+from audiobook_engine.synthesis import SynthesisRequest
+from audiobook_engine.takes import TakeSession
+from paid_support import KEY, edit_event, edit_project, records, service, workspace
 from test_studio import API, ORIGIN, WRITE
 
 
@@ -119,6 +122,61 @@ def test_audition_skips_unavailable_cues(studio, workspace):
     assert "L001" not in [cue["id"] for cue in scene["ranges"]]
 
 
+def test_project_browsers_list_saved_audio_and_keep_variants_when_script_has_issues(studio, workspace):
+    client, root, _ = studio
+    effect = SoundEffect(text="Footsteps in an empty hallway", duration_ms=1200)
+    edit_project(workspace, lambda project: project["assets"].update(
+        footsteps={"sound_effect": effect.model_dump()}, missing={"path": "media/missing.wav"},
+    ))
+
+    script = compile_script("DEMO", workspace)
+    with TakeSession.open(script) as session:
+        audio = (workspace / "media/footsteps.wav").read_bytes()
+        request = SynthesisRequest.for_effect(effect)
+        current = session.library.store("DEMO", "sfx:footsteps", "synthesis", request.fingerprint, audio)
+        previous = SynthesisRequest.for_effect(effect.model_copy(update={"text": "Boots on gravel"}))
+        archived = session.library.store("DEMO", "sfx:footsteps", "synthesis", previous.fingerprint, audio)
+        line = session.line("F001")
+        variants = [
+            session.library.store("DEMO", line.id, "synthesis", line.synthesis_fingerprint,
+                                  (workspace / "overrides" / name).read_bytes())
+            for name in ("F001.wav", "L001.wav")
+        ]
+        session.select(line.id, variants[-1].id)
+        session.approve(line.id)
+
+    response = client.get(f"{root}/assets")
+    assert response.status_code == 200, response.text
+    assets = {asset["id"]: asset for asset in response.json()["assets"]}
+    assert assets["footsteps"]["uses"][0]["cue_id"] == "FX01"
+    assert assets["footsteps"]["prompt"] == effect.text
+    assert assets["footsteps"]["versions"] == [
+        {"id": current.id, "current": True}, {"id": archived.id, "current": False},
+    ]
+    assert client.get(f"{root}/takes/{archived.id}").content == audio
+    assert assets["biuro_intro"]["local_audio"]
+    clip = client.get(f"{root}/assets/biuro_intro/audio", headers={"Range": "bytes=0-31"})
+    assert clip.status_code == 206 and clip.headers["content-type"] == "audio/wav"
+    assert clip.content == (workspace / "media/biuro_intro.wav").read_bytes()[:32]
+    assert not assets["missing"]["local_audio"]
+    assert client.get(f"{root}/assets/missing/audio").status_code == 404
+
+    response = client.get(f"{root}/cast")
+    assert response.status_code == 200, response.text
+    cast = {member["id"]: member for member in response.json()["cast"]}
+    line = cast["funia"]["lines"][0]
+    assert line["text"] == "Jak brzmią te kroki?" and line["episode"]["id"] == "DEMO"
+    assert [take["id"] for take in line["takes"]] == [take.id for take in variants]
+    assert line["active_id"] == variants[-1].id and line["locked"]
+    assert cast["leon"]["lines"][0]["takes"] == []
+
+    edit_event(workspace, "FX01", asset="unknown")
+    response = client.get(f"{root}/cast").json()
+    assert [episode["id"] for episode in response["script_issues"]] == ["DEMO"]
+    funia = next(member for member in response["cast"] if member["id"] == "funia")
+    assert [take["id"] for take in funia["lines"][0]["takes"]] == [take.id for take in variants]
+
+
 def test_synthesis_rejects_overspend_and_consumes_a_review_once(studio, workspace, service):
     edit_project(workspace, lambda project: project["budget"]["episode_max_credits"].update(DEMO=15))
     client, _, episode = studio
@@ -183,6 +241,62 @@ def test_editing_after_review_requires_a_new_estimate(studio, workspace, service
     response = client.post(f"{url}/{quote['id']}", headers=WRITE, json={"max_credits": quote["credits"]})
     assert response.status_code == 409 and response.json()["error"]["code"] == "revision_conflict"
     assert not service.requests
+
+
+def test_reconcile_reported_credits_and_resume_missing_dialogue(studio, workspace, service):
+    for override in (workspace / "overrides").glob("*.wav"):
+        override.unlink()
+    client, project, episode = studio
+    requests = f"{project}/synthesis/requests"
+    url = f"{episode}/audio/synthesis"
+    revision = client.get(f"{episode}/script").json()["revision"]
+    assert client.get(requests).json() == []
+
+    def review():
+        response = client.post(url, headers=WRITE, json={"revision": revision})
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    def generate(quote):
+        run = f"{url}/{quote['id']}"
+        assert client.post(run, headers=WRITE, json={"max_credits": quote["credits"]}).status_code == 202
+        return client.get(run).json()
+
+    original = review()
+    first, second = original["lines"]
+    service.reported = str(first["credits"] + 3)
+    assert generate(original)["status"] == "failed"
+    assert len(service.requests) == 1
+    assert "Reconcile outstanding synthesis" in review()["issue"]
+
+    listing = client.get(requests)
+    assert listing.status_code == 200 and KEY not in listing.text
+    row, = listing.json()
+    assert (row["episode"], row["line_id"], row["estimated_credits"]) == ("DEMO", first["id"], first["credits"])
+    assert row["reported_credits"] == first["credits"] + 3 and row["provider_request_id"] == service.request_id
+    assert row["take_id"] is not None and row["submitted_at"]
+    settlement = f"{requests}/{row['id']}"
+    confirmed = first["credits"] + 4
+    confirmation = {"episode": "DEMO", "confirmed_credits": confirmed}
+    assert client.post(settlement, json=confirmation).status_code == 403
+    assert client.post(settlement, headers=WRITE, json={**confirmation, "confirmed_credits": -1}).status_code == 422
+    assert client.post(settlement, headers=WRITE, json={**confirmation, "episode": "OTHER"}).status_code == 409
+    settled = client.post(settlement, headers=WRITE, json=confirmation)
+    assert settled.status_code == 200, settled.text
+    assert settled.json() == {"confirmed_credits": confirmed, "take_id": row["take_id"]}
+    assert client.post(settlement, headers=WRITE, json=confirmation).status_code == 409
+    assert client.get(requests).json() == []
+    assert len(service.requests) == 1
+
+    resumed = review()
+    assert resumed["remaining"] == 100 - confirmed and resumed["issue"] is None
+    assert resumed["lines"] == [second]
+    service.reported = "match"
+    assert generate(resumed)["status"] == "completed"
+    assert len(service.requests) == 2
+    assert records(workspace, "SELECT settled_credits, take_id FROM synthesis_spend ORDER BY id")[0] == (
+        confirmed, row["take_id"],
+    )
 
 
 def test_cancel_synthesis_preserves_the_in_flight_take_and_drops_unsent_work(studio, workspace, service):

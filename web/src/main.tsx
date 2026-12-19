@@ -5,13 +5,14 @@ import { api } from "./api";
 import type { Library, Mode, Project, Summary } from "./api";
 import { ErrorMessage, errorMessage, ModeField } from "./components";
 import { ProjectEditor } from "./editor";
+import { BrowseProject } from "./project-browser";
 import { OpenScript } from "./script-editor";
 import "./studio.css";
 
 function currentRoute() {
   const hash = window.location.hash;
   if (hash === "#new") return "new";
-  return /^#project\/([0-9a-f]{64}(?:\/[A-Za-z0-9][A-Za-z0-9_-]*)?)$/.exec(hash)?.[1] ?? "library";
+  return /^#project\/([0-9a-f]{64}(?:\/browse\/(?:assets|cast)|\/[A-Za-z0-9][A-Za-z0-9_-]*)?)$/.exec(hash)?.[1] ?? "library";
 }
 
 function CreateProject({ onCreate }: { onCreate: (project: Project) => void }) {
@@ -92,7 +93,7 @@ function OpenProject({ id, onUpdate }: { id: string; onUpdate: (project: Project
 
 function App() {
   const [route, setRoute] = useState(currentRoute);
-  const [projectId, episodeId] = route.split("/");
+  const [projectId, episodeId, browsePage] = route.split("/");
   const activeHash = useRef(window.location.hash);
   const scriptDirty = useRef(false);
   const setScriptDirty = useCallback((dirty: boolean) => { scriptDirty.current = dirty; }, []);
@@ -202,6 +203,8 @@ function App() {
                 <a className="button primary" href="#new">New project</a>
               </section>
             </>
+          ) : projectId && (browsePage === "assets" || browsePage === "cast") ? (
+            <BrowseProject key={route} project={projectId} page={browsePage} />
           ) : episodeId && projectId ? (
             <OpenScript key={route} project={projectId} episode={episodeId} onDirty={setScriptDirty} />
           ) : <OpenProject key={route} id={route} onUpdate={recordProject} />}
