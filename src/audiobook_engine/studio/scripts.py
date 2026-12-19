@@ -11,12 +11,12 @@ from pydantic import ValidationError
 
 from audiobook_engine.compiler import Compilation, compile_production, production_reference_issues
 from audiobook_engine.markdown_import import map_markdown
-from audiobook_engine.script import Production
+from audiobook_engine.script import MediaEvent, Production
 from audiobook_engine.script_input import InputFile, ScriptError, YamlInput, markdown_source_name, validation_path
 from audiobook_engine.studio.contracts import (
     EpisodeScript, FieldIssue, ImportedScript, RegisterAsset, ScriptImport, ScriptOptions, ScriptSave, StudioError,
 )
-from audiobook_engine.studio.media import register_local_asset
+from audiobook_engine.studio.media import asset_audio_options, register_local_asset
 from audiobook_engine.studio.workspace import MAX_YAML_BYTES, Workspace, _Project, managed_path, read_input, staged_file
 
 
@@ -105,11 +105,13 @@ class EpisodeScripts:
     def _options(self, project: _Project, episode_id: str) -> ScriptOptions:
         settings = project.settings
         assets = settings.assets_for_episode(episode_id)
+        wavs, durations = asset_audio_options(self.workspace, project.document.file.path.parent, assets)
         return ScriptOptions(
             speakers={key: character.name for key, character in settings.cast.items()},
             emotions=list(settings.emotions),
             environments=list(dict.fromkeys([*settings.environments, *settings.rooms])),
             assets=list(assets),
+            asset_wavs=wavs, asset_durations_ms=durations,
             sound_effects=[name for name, asset in assets.items() if asset.sound_effect],
         )
 
@@ -256,6 +258,13 @@ class EpisodeScripts:
             issues = self._reference_fields(project, production, source)
             if issues:
                 raise StudioError(422, "invalid_script", "Check the highlighted script fields.", *issues)
+            assets = project.settings.assets_for_episode(episode_id)
+            for scene in production.scenes:
+                for cue in scene.events:
+                    if isinstance(cue, MediaEvent) and cue.description is None:
+                        effect = assets[cue.asset].sound_effect
+                        if effect:
+                            cue.description = effect.text
             try:
                 data = _import_bytes(yaml.safe_dump(_dump(production), allow_unicode=True, sort_keys=False))
             except RecursionError as exc:

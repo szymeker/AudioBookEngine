@@ -1,10 +1,8 @@
 """Use the engine's local takes and mixer for Studio auditions."""
 
 import json
-import stat
 from contextlib import contextmanager
 from hashlib import sha256
-from pathlib import Path
 from tempfile import TemporaryFile
 from uuid import uuid4
 
@@ -18,27 +16,11 @@ from audiobook_engine.mixer import Clip, PreviewError, write_mix
 from audiobook_engine.preview import scene_range, schedule_episode
 from audiobook_engine.sound_effects import resolve_sound_effects
 from audiobook_engine.studio.contracts import AuditionRequest, CueTakes, StudioError, TakeCandidate, TakeChange
-from audiobook_engine.studio.media import WAV_TYPE, media_path
+from audiobook_engine.studio.media import WAV_TYPE, check_state, media_path
 from audiobook_engine.studio.scripts import EpisodeScripts
 from audiobook_engine.studio.workspace import managed_path
 from audiobook_engine.take_library import TakeError, TakeLibrary
 from audiobook_engine.takes import TakeSession, resolve_plan
-
-
-def state_path(root: Path, name: str) -> Path:
-    path = managed_path(root, f".audiobook/{name}")
-    try:
-        if not stat.S_ISREG(path.lstat().st_mode):
-            raise StudioError(422, "invalid_audio", "Expected a regular take library file.")
-    except FileNotFoundError:
-        pass
-    return path
-
-
-def check_state(root: Path) -> None:
-    for name in ("state.sqlite3", "state.sqlite3-journal", "state.sqlite3-wal", "state.sqlite3-shm", "synthesis.lock"):
-        state_path(root, name)
-    managed_path(root, ".audiobook/takes")
 
 
 class EpisodeAudio:

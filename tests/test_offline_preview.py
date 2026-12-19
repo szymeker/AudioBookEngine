@@ -128,6 +128,27 @@ def test_overlay_delay_and_tail_past_final_pause(workspace):
         assert any(audio.readframes(21600))
 
 
+def test_shorter_media_duration_trims_the_end_and_advances_the_cursor(workspace):
+    assert _render(workspace).exit_code == 0
+    preview = workspace / "output" / "preview.wav"
+    with wave.open(str(preview), "rb") as audio:
+        intro = audio.readframes(24_000)
+        audio.setpos(96_000)
+        rest = audio.readframes(audio.getnframes())
+
+    script = workspace / "production.yaml"
+    script.write_text(
+        script.read_text(encoding="utf-8").replace("duration_ms: 2000", "duration_ms: 500", 1),
+        encoding="utf-8",
+    )
+    result = _render(workspace)
+    assert result.exit_code == 0, result.output
+    signature, dialogue, *_ = _timeline(workspace)["events"]
+    assert signature["end_frame"] == dialogue["start_frame"] == 24_000
+    with wave.open(str(preview), "rb") as audio:
+        assert audio.readframes(audio.getnframes()) == intro + rest
+
+
 def test_media_errors_identify_cues_and_preserve_existing_preview(workspace):
     assert _render(workspace).exit_code == 0
     output = workspace / "output"
@@ -138,7 +159,7 @@ def test_media_errors_identify_cues_and_preserve_existing_preview(workspace):
     (workspace / "media" / "footsteps.wav").unlink()
     script = workspace / "production.yaml"
     script.write_text(
-        script.read_text(encoding="utf-8").replace("duration_ms: 2000", "duration_ms: 1999", 1),
+        script.read_text(encoding="utf-8").replace("duration_ms: 2000", "duration_ms: 2001", 1),
         encoding="utf-8",
     )
 
@@ -148,5 +169,5 @@ def test_media_errors_identify_cues_and_preserve_existing_preview(workspace):
     assert "F001" in result.stderr and "overrides/F001.wav" in result.stderr
     assert "L001" in result.stderr and "overrides/L001.wav" in result.stderr
     assert "FX01" in result.stderr and "media/footsteps.wav" in result.stderr
-    assert "SIG01" in result.stderr and "95952 frames" in result.stderr and "96000 frames" in result.stderr
+    assert "SIG01" in result.stderr and "96048 frames" in result.stderr and "96000 frames" in result.stderr
     assert {path.name: path.read_bytes() for path in output.iterdir()} == previous

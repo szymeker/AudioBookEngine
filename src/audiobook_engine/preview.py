@@ -69,10 +69,10 @@ def _clip_for_event(
     duration_ms = event.get("duration_ms")
     if duration_ms is not None:
         frames = duration_ms * FRAMES_PER_MS
-        if not event.get("loop") and source_frames != frames:
+        if not event.get("loop") and frames > source_frames:
             raise PreviewError(
-                f"expected {frames} frames ({duration_ms} ms) "
-                f"at {SAMPLE_RATE} Hz, found {source_frames} frames"
+                f"requested {frames} frames ({duration_ms} ms) but the source has {source_frames} frames "
+                f"at {SAMPLE_RATE} Hz. Enable looping to extend it."
             )
     fade_in = event["fade_in_ms"] * FRAMES_PER_MS
     fade_out = event["fade_out_ms"] * FRAMES_PER_MS

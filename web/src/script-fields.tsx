@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { Cue, CueType, FieldIssue, Scene, ScriptOptions } from "./api";
-import { assetFileTypes } from "./components";
+import { assetFileTypes, assetWavLabel } from "./components";
 
 export const cueLabels: Record<CueType, string> = {
   dialogue: "Dialogue",
@@ -101,18 +101,24 @@ function MoveButtons({ name, index, length, onMove, onRemove }: {
   );
 }
 
-function MixNumber({ label, value, min, step = 1, onChange }: {
+function MixNumber({ label, value, fallback, min, step = 1, onChange }: {
   label: string;
   value?: number | null;
+  fallback?: number;
   min?: number;
   step?: number;
   onChange: (value: number | null) => void;
 }) {
+  const [cleared, setCleared] = useState(false);
   return <label className="field">
     <span>{label}</span>
-    <input type="number" value={value ?? ""} min={min} step={step} onChange={event => {
-      onChange(Number.isFinite(event.target.valueAsNumber) ? event.target.valueAsNumber : null);
-    }} />
+    <input type="number" value={value ?? (cleared ? "" : fallback ?? "")} min={min} step={step}
+      onBlur={() => setCleared(false)} onChange={event => {
+        const value = event.target.valueAsNumber;
+        const empty = !Number.isFinite(value);
+        setCleared(empty);
+        onChange(empty ? null : value);
+      }} />
   </label>;
 }
 
@@ -141,6 +147,9 @@ function CueRow({ cue, index, count, options, earlier, issues, audio, onEdit, on
   const issueId = useId();
   const performance = cue.type === "dialogue" || cue.type === "recording";
   const media = cue.type === "sfx" || cue.type === "ambience" || cue.type === "music";
+  const assets = media ? mediaAssets(cue.type, options) : [];
+  const assetDuration = cue.asset && Object.hasOwn(options.asset_durations_ms, cue.asset)
+    ? options.asset_durations_ms[cue.asset] : undefined;
   const mode = cue.mode ?? (cue.type === "ambience" || cue.type === "music" ? "overlay" : "sequential");
 
   return (
@@ -176,10 +185,16 @@ function CueRow({ cue, index, count, options, earlier, issues, audio, onEdit, on
         )}
         {cue.type === "environment" && <Choice label="Room" value={cue.environment ?? ""} options={options.environments}
           onChange={environment => onEdit({ environment })} />}
-        {media &&
-          <Choice label="Asset" value={cue.asset ?? ""} options={mediaAssets(cue.type, options)}
+        {media && <>
+          <Choice label="Asset" value={cue.asset ?? ""} options={assets}
+            labels={Object.fromEntries(assets.map(asset => [asset, assetWavLabel(asset, options.asset_wavs[asset])]))}
             onChange={asset => onEdit({ asset })} />
-        }
+          <label className="field cue-text">
+            <span>Sound description</span>
+            <textarea rows={2} value={cue.description ?? ""}
+              onChange={event => onEdit({ description: event.target.value || undefined })} />
+          </label>
+        </>}
         {(performance || media) &&
           <label className="field">
             <span>Playback</span>
@@ -216,9 +231,15 @@ function CueRow({ cue, index, count, options, earlier, issues, audio, onEdit, on
             }} />
           </>}
           {media && <>
-            <MixNumber label="Duration (ms)" value={cue.duration_ms} min={1} onChange={duration_ms => onEdit({ duration_ms })} />
+            <MixNumber label="Duration (ms)" value={cue.duration_ms} fallback={cue.loop ? undefined : assetDuration}
+              min={1} onChange={duration_ms => {
+                if (duration_ms !== (cue.duration_ms ?? null)) onEdit({ duration_ms });
+              }} />
             <label className="check-field"><input type="checkbox" checked={cue.loop ?? false}
-              onChange={event => onEdit({ loop: event.target.checked })} /> Loop audio</label>
+              onChange={event => {
+                const loop = event.target.checked;
+                onEdit({ loop, duration_ms: cue.duration_ms ?? (loop ? assetDuration : null) });
+              }} /> Loop audio</label>
           </>}
         </div>
       </details>}

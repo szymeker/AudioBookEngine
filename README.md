@@ -83,7 +83,7 @@ open docs/examples/output/preview.wav
 
 The demo runs for 6.5 seconds. Its four test tones stand in for the intro, Funia, footsteps and Leon. After installing the locked Python dependencies, rendering works offline with no API key or external media tool.
 
-For your own episode, put each dialogue take at `overrides/<event-id>.wav` in the episode directory and register effects in the project manifest. The renderer accepts mono and stereo audio and writes an unmastered stereo 48 kHz, 24-bit PCM preview to `output/preview.wav`. If a cue declares `duration_ms`, its resampled frame count must match exactly. The renderer reports missing or invalid media by cue and preserves the previous preview on input errors.
+For your own episode, put each dialogue take at `overrides/<event-id>.wav` in the episode directory and register effects in the project manifest. The renderer accepts mono and stereo audio and writes an unmastered stereo 48 kHz, 24-bit PCM preview to `output/preview.wav`. The renderer reports missing or invalid media by cue and preserves the previous preview on input errors.
 
 `output/timeline.json` lists the start frame, exclusive end frame and cursor position after each event. Audio entries include the track and source file's SHA-256 hash, so you can verify that repeated cues use the same recording. The timeline also records the total frame count and the preview WAV's SHA-256 hash.
 
@@ -92,7 +92,7 @@ For your own episode, put each dialogue take at `overrides/<event-id>.wav` in th
 - Dialogue goes to `dialogue-<character-id>`. Available media tracks are `effects`, `signatures`, `ambience` and `music`. Use `track: signatures` for an opening signature. Declare additional track IDs under the episode's `tracks`, with one of those four roles as the value. Effects default to `effects`. Cues of type `ambience` or `music` require an `asset` and use the matching track role.
 - Dialogue defaults to `sequential`. Ambience and music default to `overlay`. Sequential clips advance the cursor through the audio and any `pause_after_ms`. An overlay leaves the cursor in place and may extend the overall mix. Add `delay_ms` to any clip to delay its start.
 - An overlay can use `anchor: {event: T001, point: end, offset_ms: -150}` to start 150 ms before the end of an earlier event. `point` defaults to `start`, `offset_ms` defaults to zero, and `delay_ms` is added to the anchor time. Anchors can cross scenes and must resolve at or after frame zero. To overlap dialogue, set its `mode` to `overlay` and anchor it to the earlier line.
-- `duration_ms` on a media cue normally checks the resampled source length. With `loop: true`, it sets the exact playback length, repeating the source from the beginning and cutting the last iteration at the target. For a seamless loop, use a recording with matching endpoints. `fade_in_ms` and `fade_out_ms` are linear and cover the ends of the full clip. Their combined length must fit within that clip.
+- A media cue plays the entire recording by default. Set `duration_ms` to a shorter value to trim playback from the end. Use `loop: true` to extend playback beyond the recording length. The renderer repeats the source from the beginning and cuts the last iteration at the target. For a seamless loop, use a recording with matching endpoints. `fade_in_ms` and `fade_out_ms` are linear and apply to the ends of the resulting clip. Their combined length must fit within that clip.
 - Set `music_ducking: {attenuation_db: 8, attack_ms: 100, release_ms: 250}` on the episode to lower music during scheduled dialogue. Attack leads into the start of the line and release starts at its end. Overlapping lines apply the strongest attenuation at each frame. Ambience and effects keep their authored gain.
 - A `pause` advances the cursor. To create audible silence, keep overlapping media clear of the pause interval.
 
@@ -210,7 +210,7 @@ Reference the asset from an `sfx` or `ambience` cue in `production.yaml`. The en
 
 In Studio, use **Generate effect** on a sound effect or ambience cue to enter a prompt, review credits, and attach the generated audio. [Studio sound-effect workflow and API](docs/studio-api.md#import-and-audition-audio)
 
-The asset's `loop` asks for a seamless source. The cue's `loop` and `duration_ms` control playback independently. Leave the cue duration unset to play the full returned audio. A non-looping cue with a duration still requires an exact frame match.
+The asset's `loop` asks for a seamless source. The cue's `loop` and `duration_ms` control playback independently. Leave the cue duration unset to play the full returned audio, or set a shorter duration to trim it.
 
 ```bash
 ./audiobook sfx estimate DEMO footsteps

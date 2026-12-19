@@ -87,6 +87,7 @@ class Recording(Performance):
 
 class MediaEvent(ClipEvent):
     asset: Identifier
+    description: NonBlank | None = None
     duration_ms: PositiveMilliseconds | None = None
     track: Identifier | None = None
     loop: bool = False

@@ -3,6 +3,7 @@
 import os
 import shutil
 import stat
+from contextlib import suppress
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryFile
 from typing import BinaryIO
@@ -13,14 +14,99 @@ import soundfile as sf
 from fastapi import Request
 from starlette.concurrency import run_in_threadpool
 
+from audiobook_engine.script import Asset
 from audiobook_engine.studio.contracts import MediaUpload, StudioError
-from audiobook_engine.studio.workspace import Workspace, _Project
+from audiobook_engine.studio.workspace import Workspace, _Project, managed_path
+from audiobook_engine.synthesis import SynthesisRequest
+from audiobook_engine.take_library import TakeError, TakeLibrary
 
 MAX_UPLOAD_BYTES = 64 * 1024 * 1024
 MAX_CONVERTED_PCM_BYTES = 512 * 1024 * 1024
 WAV_TYPE = "audio/wav"
 MP3_TYPE = "audio/mpeg"
 WAV_SAMPLE_BYTES = {"PCM_U8": 1, "PCM_16": 2, "PCM_24": 3, "PCM_32": 4, "FLOAT": 4, "DOUBLE": 8}
+
+
+def state_path(root: Path, name: str) -> Path:
+    path = managed_path(root, f".audiobook/{name}")
+    try:
+        if not stat.S_ISREG(path.lstat().st_mode):
+            raise StudioError(422, "invalid_audio", "Expected a regular take library file.")
+    except FileNotFoundError:
+        pass
+    return path
+
+
+def check_state(root: Path) -> None:
+    for name in ("state.sqlite3", "state.sqlite3-journal", "state.sqlite3-wal", "state.sqlite3-shm", "synthesis.lock"):
+        state_path(root, name)
+    managed_path(root, ".audiobook/takes")
+
+
+def local_asset_path(workspace: Workspace, root: Path, asset: Asset | None) -> Path | None:
+    if asset is None or asset.path is None:
+        return None
+    path = workspace._checked_path(root, asset.path)
+    return path if path.is_file() else None
+
+
+def _asset_audio(path: Path) -> tuple[bool, int | None]:
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        with os.fdopen(fd, "rb") as source:
+            if stat.S_ISREG(os.fstat(fd).st_mode):
+                info = sf.info(source)
+                wav = info.format in {"WAV", "WAVEX", "RF64"}
+                if info.frames > 0 and info.samplerate > 0 and info.channels in (1, 2):
+                    return wav, max(1, info.frames * 1000 // info.samplerate)
+                return wav, None
+    except (OSError, sf.SoundFileError):
+        pass
+    return False, None
+
+
+def asset_audio_options(
+    workspace: Workspace, root: Path, assets: dict[str, Asset],
+) -> tuple[dict[str, bool], dict[str, int]]:
+    """Report WAV availability and source durations for local and generated assets."""
+    audio: dict[str, tuple[bool, int | None]] = dict.fromkeys(assets, (False, None))
+    generated = {}
+    for name, asset in assets.items():
+        if asset.sound_effect is not None:
+            generated[name] = SynthesisRequest.for_effect(asset.sound_effect).fingerprint
+        else:
+            with suppress(OSError, StudioError):
+                if path := local_asset_path(workspace, root, asset):
+                    audio[name] = _asset_audio(path)
+
+    if generated:
+        try:
+            check_state(root)
+            if state_path(root, "state.sqlite3").is_file():
+                with TakeLibrary.open(root) as library:
+                    checked = {}
+                    for name, fingerprint in generated.items():
+                        if fingerprint not in checked:
+                            checked[fingerprint] = _effect_audio(root, library, fingerprint)
+                        audio[name] = checked[fingerprint]
+        except (OSError, StudioError, TakeError):
+            # The script can still be edited while its take library is unavailable.
+            pass
+    wavs = {name: wav for name, (wav, _) in audio.items()}
+    durations = {name: duration for name, (_, duration) in audio.items() if duration is not None}
+    return wavs, durations
+
+
+def _effect_audio(root: Path, library: TakeLibrary, fingerprint: str) -> tuple[bool, int | None]:
+    take = library.cached(fingerprint)
+    if take is None:
+        return False, None
+    try:
+        path = managed_path(root, take.path.as_posix())
+        library.verify(take)
+    except (StudioError, TakeError):
+        return False, None
+    return _asset_audio(path)
 
 
 def media_path(workspace: Workspace, project_id: str, media_id: str) -> Path:

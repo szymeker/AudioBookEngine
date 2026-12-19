@@ -1,25 +1,27 @@
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "./api";
 import type { EffectQuote, EffectRequest, SoundEffect } from "./api";
-import { ErrorMessage, errorMessage, identifierPattern } from "./components";
+import { assetWavLabel, ErrorMessage, errorMessage, identifierPattern } from "./components";
 
-export function EffectEditor({ project, episode, revision, cue, asset, effects, disabled, onGenerate, onClose,
+export function EffectEditor({ project, episode, revision, cue, asset, description, effects, assetWavs, disabled, onGenerate, onClose,
   onConflict, onReconcile }: {
   project: string;
   episode: string;
   revision: string;
   cue: string;
   asset?: string;
+  description?: string | null;
   effects: string[];
+  assetWavs: Record<string, boolean>;
   disabled: boolean;
-  onGenerate: (request: EffectRequest, cap: number) => Promise<number>;
+  onGenerate: (request: EffectRequest, cap: number, description: string) => Promise<number>;
   onClose: () => void;
   onConflict: () => void;
   onReconcile: () => void;
 }) {
   const [existing, setExisting] = useState(asset && effects.includes(asset) ? asset : "");
   const [name, setName] = useState("");
-  const [prompt, setPrompt] = useState("");
+  const [prompt, setPrompt] = useState(description ?? "");
   const [duration, setDuration] = useState("1500");
   const [model, setModel] = useState<SoundEffect["model_id"]>("eleven_text_to_sound_v2");
   const [loop, setLoop] = useState(false);
@@ -76,12 +78,12 @@ export function EffectEditor({ project, episode, revision, cue, asset, effects, 
     && capValue >= quote.credits;
 
   async function generate() {
-    if (busy || pending.current || !review || !canGenerate) return;
+    if (busy || pending.current || !review || !quote || !canGenerate) return;
     pending.current = true;
     setActivity("generate");
     setError(undefined);
     try {
-      const id = await onGenerate(review.request, capValue);
+      const id = await onGenerate(review.request, capValue, quote.sound_effect.text);
       setResult({ id, name: review.request.name });
     } catch (error) {
       showError(error);
@@ -103,7 +105,9 @@ export function EffectEditor({ project, episode, revision, cue, asset, effects, 
           {!!effects.length && <label className="field audio-file"><span>Effect source</span>
             <select value={existing} onChange={event => setExisting(event.target.value)}>
               <option value="">New effect</option>
-              {effects.map(effect => <option key={effect}>{effect}</option>)}
+              {effects.map(effect => <option key={effect} value={effect}>
+                {assetWavLabel(effect, assetWavs[effect])}
+              </option>)}
             </select>
           </label>}
           {!existing && <>

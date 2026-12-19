@@ -314,6 +314,9 @@ async function verifyAudioEditor(page, project, demo) {
   assert.equal(timeline.total_frames / timeline.sample_rate, 6.5);
 
   await cue("FX01").locator("summary", { hasText: "Mix settings" }).click();
+  const duration = cue("FX01").getByLabel("Duration (ms)");
+  assert.equal(await duration.inputValue(), "1200");
+  await duration.fill("600");
   await cue("FX01").getByLabel("Gain (dB)").fill("-20");
   await cue("FX01").getByLabel("Fade in (ms)").fill("25");
   await cue("FX01").getByLabel("Delay (ms)").fill("40");
@@ -322,6 +325,14 @@ async function verifyAudioEditor(page, project, demo) {
   await cue("FX01").getByLabel("Anchor offset (ms)").fill("-15");
   await saveScript(page);
   assert.match(await readFile(join(project, "production.yaml"), "utf8"), /offset_ms: -15/);
+  await exec(join(root, "audiobook"), ["--project", project, "render", "DEMO"]);
+  const trimmedTimeline = JSON.parse(await readFile(join(project, "output", "timeline.json"), "utf8"));
+  const trimmed = trimmedTimeline.events.find(event => event.id === "FX01");
+  assert.equal(trimmed.end_frame - trimmed.start_frame, 28800);
+  await duration.fill("");
+  await duration.blur();
+  assert.equal(await duration.inputValue(), "1200");
+  await saveScript(page);
 
   await page.getByRole("link", { name: "Back to project" }).click();
   const projectPages = page.getByRole("navigation", { name: "Project pages" });
@@ -419,11 +430,18 @@ async function verifySynthesis(page, requests) {
 async function verifyEffectGeneration(page, requests) {
   const cue = page.locator("#cue-FX01");
   const pause = page.getByLabel("Pause (ms)", { exact: true });
+  const asset = cue.getByRole("combobox", { name: /^Asset/ });
+  const description = cue.getByLabel("Sound description");
+  const prompt = "A heavy wooden door closing gently";
+  assert.equal(await asset.locator('option[value="waiting-effect"]').textContent(), "☐ waiting-effect · No WAV");
   await pause.fill("2200");
+  await description.fill("A door closing");
   await cue.getByRole("button", { name: "Generate effect", exact: true }).click();
   const generator = page.getByRole("region", { name: "Sound effect generation" });
   await generator.getByLabel("Asset ID").fill("generated-door");
-  await generator.getByLabel("Sound prompt").fill("A heavy wooden door closing gently");
+  const soundPrompt = generator.getByLabel("Sound prompt");
+  assert.equal(await soundPrompt.inputValue(), "A door closing");
+  await soundPrompt.fill(prompt);
   await generator.getByRole("button", { name: "Estimate effect" }).click();
   const cap = generator.getByLabel("Authorize up to (credits)");
   await cap.waitFor();
@@ -437,13 +455,20 @@ async function verifyEffectGeneration(page, requests) {
   await generator.getByText("Effect generated-door ready.", { exact: true }).waitFor();
   assert.equal(await readFile(requests, "utf8"), "111");
   await generator.locator("audio").evaluate(player => player.play());
-  assert.equal(await cue.getByRole("combobox", { name: /^Asset/ }).inputValue(), "generated-door");
+  assert.equal(await asset.inputValue(), "generated-door");
+  assert.equal(await asset.locator('option[value="generated-door"]').textContent(), "☑ generated-door · WAV available");
+  assert.equal(await description.inputValue(), prompt);
+  await cue.locator("summary", { hasText: "Mix settings" }).click();
+  assert.equal(await cue.getByLabel("Duration (ms)").inputValue(), "1000");
   assert.equal(await pause.inputValue(), "2200");
   await page.getByRole("button", { name: "Save script" }).click();
   await page.getByText("Script saved.", { exact: true }).waitFor();
   await page.reload();
+  assert.equal(await description.inputValue(), prompt);
   await cue.getByRole("button", { name: "Generate effect", exact: true }).click();
-  assert.equal(await generator.getByLabel("Effect source").inputValue(), "generated-door");
+  const source = generator.getByLabel("Effect source");
+  assert.equal(await source.inputValue(), "generated-door");
+  assert.equal(await source.locator('option[value="generated-door"]').textContent(), "☑ generated-door · WAV available");
   await generator.getByRole("button", { name: "Estimate effect" }).click();
   await generator.getByRole("button", { name: "Use cached effect" }).click();
   await generator.getByText("Effect generated-door ready.", { exact: true }).waitFor();
@@ -828,7 +853,9 @@ try {
     "budget:", "  episode_max_credits: {DEMO: 25}", "  max_variants_per_line: 3", "",
   ].join("\n");
   await writeFile(paidManifest, (await readFile(paidManifest, "utf8"))
-    .replace("name: Funia\n", "name: Funia\n    voice: voice_funia\n") + paidSettings);
+    .replace("name: Funia\n", "name: Funia\n    voice: voice_funia\n")
+    .replace("assets:\n", "assets:\n  waiting-effect:\n    sound_effect: {text: Birds in a courtyard, duration_ms: 1500}\n")
+    + paidSettings);
   const calls = join(scratch, "fake-provider-requests");
   await writeFile(calls, "");
   // Only this test process installs the recording HTTP double. The production bundle uses the same API.

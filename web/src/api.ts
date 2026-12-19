@@ -54,6 +54,7 @@ export interface Cue {
   duration_ms?: number | null;
   environment?: string;
   asset?: string;
+  description?: string | null;
   mode?: ClipMode;
   anchor?: { event: string; point?: "start" | "end"; offset_ms?: number } | null;
   gain_db?: number;
@@ -84,6 +85,8 @@ export interface ScriptOptions {
   emotions: string[];
   environments: string[];
   assets: string[];
+  asset_wavs: Record<string, boolean>;
+  asset_durations_ms: Record<string, number>;
   sound_effects: string[];
 }
 

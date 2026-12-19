@@ -5,6 +5,10 @@ import type { Mode } from "./api";
 export const identifierPattern = "[A-Za-z0-9][A-Za-z0-9_\\-]*";
 export const assetFileTypes = ".wav,.mp3,audio/wav,audio/mpeg";
 
+export function assetWavLabel(name: string, available = false) {
+  return available ? `☑ ${name} · WAV available` : `☐ ${name} · No WAV`;
+}
+
 export function assetIdFromFilename(fileName: string) {
   return fileName.replace(/\.(wav|mp3)$/i, "").normalize("NFKD").toLowerCase()
     .replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "audio";

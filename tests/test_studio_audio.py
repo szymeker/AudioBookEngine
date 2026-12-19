@@ -222,15 +222,25 @@ def test_project_browsers_list_saved_audio_and_keep_variants_when_script_has_iss
 
 def test_effect_generation_registers_playable_episode_asset_and_reuses_cache(studio, workspace, service, monkeypatch):
     model = "eleven_text_to_sound_v2"
-    effect = {"text": "A door closing softly", "duration_ms": 1200, "output_format": "wav_24000"}
-    edit_project(workspace, lambda project: project.update(
-        sound_effect_rates={model: {"as_of": "2026-01-01", "credits_per_second": "10.1"}},
-    ))
+    effect = {"text": "A door closing softly", "duration_ms": 1250, "output_format": "wav_24000"}
+
+    def configure(project):
+        project["sound_effect_rates"] = {model: {"as_of": "2026-01-01", "credits_per_second": "10.1"}}
+        project["assets"].update({
+            "waiting-effect": {"sound_effect": {**effect, "text": "Birds in a courtyard"}},
+            "missing-wav": {"path": "media/missing.wav"},
+        })
+
+    edit_project(workspace, configure)
     service.audio = (workspace / "media/footsteps.wav").read_bytes()
     service.reported = "12"
     client, root, episode = studio
     url = f"{episode}/audio/effects"
     opened = client.get(f"{episode}/script").json()
+    assert opened["options"]["asset_wavs"] == {
+        "biuro_intro": True, "footsteps": True, "waiting-effect": False, "missing-wav": False,
+    }
+    assert opened["options"]["asset_durations_ms"] == {"biuro_intro": 2000, "footsteps": 1200}
     payload = {"revision": opened["revision"], "name": "soft-door", "sound_effect": effect}
     assert client.post(f"{url}/estimate", json=payload).status_code == 403
     assert client.post(f"{url}/estimate", headers=WRITE, json={**payload, "name": "footsteps"}).status_code == 409
@@ -246,12 +256,16 @@ def test_effect_generation_registers_playable_episode_asset_and_reuses_cache(stu
     assert response.status_code == 200, response.text
     result = response.json()
     updated = result["script"]
-    assert updated["options"]["sound_effects"] == ["soft-door"]
+    assert updated["options"]["sound_effects"] == ["waiting-effect", "soft-door"]
+    assert updated["options"]["asset_wavs"] == {**opened["options"]["asset_wavs"], "soft-door": True}
+    assert updated["options"]["asset_durations_ms"]["soft-door"] == 1200
     assert updated["revision"] != opened["revision"] and updated["production"] == opened["production"]
     assert client.get(f"{root}/takes/{result['take_id']}").content == service.audio
     assert service.requests[0][0] == "/v1/sound-generation?output_format=wav_24000"
     assert service.requests[0][1]["text"] == effect["text"]
     assert records(workspace, "SELECT line_id, settled_credits FROM synthesis_spend") == [("sfx:DEMO:soft-door", 12)]
+    manifest = yaml.safe_load((workspace / "project.yaml").read_text())
+    assert manifest["episode_assets"]["DEMO"]["soft-door"]["sound_effect"]["text"] == effect["text"]
 
     monkeypatch.delenv("ELEVENLABS_API_KEY")
     saved = {"revision": updated["revision"], "name": "soft-door"}
@@ -261,12 +275,29 @@ def test_effect_generation_registers_playable_episode_asset_and_reuses_cache(stu
     assert len(service.requests) == 1
 
     production = updated["production"]
-    production["scenes"][0]["events"][2]["asset"] = "soft-door"
+    production["scenes"][0]["events"][2].update(asset="soft-door", duration_ms=600)
     attached = client.put(f"{episode}/script", headers=WRITE, json={
         "revision": updated["revision"], "production": production,
     })
     assert attached.status_code == 200, attached.text
-    assert compile_episode("DEMO", workspace).plan["scenes"][0]["events"][2]["sound_effect"]["id"] == result["take_id"]
+    cue = compile_episode("DEMO", workspace).plan["scenes"][0]["events"][2]
+    assert cue["sound_effect"]["id"] == result["take_id"] and cue["description"] == effect["text"]
+    assert yaml.safe_load(attached.json()["yaml"])["scenes"][0]["events"][2]["description"] == effect["text"]
+    audition, _ = unpack_audition(client.post(f"{episode}/audio/audition", headers=WRITE, json={
+        "revision": attached.json()["revision"], "cue_id": "FX01",
+    }))
+    span = next(item for item in audition["ranges"] if item["id"] == "FX01")
+    assert span["end"] - span["start"] == pytest.approx(0.6)
+
+    production["scenes"][0]["events"][2]["description"] = "Door closes off mic"
+    (workspace / cue["asset_path"]).unlink()
+    saved = client.put(f"{episode}/script", headers=WRITE, json={
+        "revision": attached.json()["revision"], "production": production,
+    })
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["production"]["scenes"][0]["events"][2]["description"] == "Door closes off mic"
+    assert saved.json()["options"]["asset_wavs"]["soft-door"] is False
+    assert "soft-door" not in saved.json()["options"]["asset_durations_ms"]
 
 
 def test_effect_generation_supports_a_blank_episode_and_rejects_stale_revisions(studio, workspace, service):

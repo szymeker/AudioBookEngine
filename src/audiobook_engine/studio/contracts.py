@@ -111,6 +111,8 @@ class ScriptOptions(StrictModel):
     emotions: list[str]
     environments: list[str]
     assets: list[str]
+    asset_wavs: dict[str, bool]
+    asset_durations_ms: dict[str, int]
     sound_effects: list[str]
 
 

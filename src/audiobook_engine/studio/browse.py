@@ -1,6 +1,5 @@
 """Browse the project's saved scripts and local audio without calling a provider."""
 
-import stat
 from collections import defaultdict
 from pathlib import Path
 from tempfile import TemporaryFile
@@ -9,13 +8,13 @@ import soundfile as sf
 from fastapi.responses import FileResponse, StreamingResponse
 from starlette.background import BackgroundTask
 
-from audiobook_engine.script import Asset, Dialogue, MediaEvent, Performance
-from audiobook_engine.studio.audio import EpisodeAudio, check_state, state_path
+from audiobook_engine.script import Dialogue, MediaEvent, Performance
+from audiobook_engine.studio.audio import EpisodeAudio
 from audiobook_engine.studio.contracts import (
     AssetBrowser, AssetUse, AssetVersion, BrowseTake, CastBrowser, CastLine, EpisodeAssets, EpisodeSummary, ProjectAsset,
     ProjectCastMember, RegisterProjectAsset, StudioError,
 )
-from audiobook_engine.studio.media import WAV_TYPE, register_local_asset
+from audiobook_engine.studio.media import WAV_TYPE, check_state, local_asset_path, register_local_asset, state_path
 from audiobook_engine.studio.scripts import _Snapshot
 from audiobook_engine.studio.workspace import _Project
 from audiobook_engine.synthesis import SynthesisRequest
@@ -39,17 +38,6 @@ class ProjectBrowser:
             snapshot = self.scripts._snapshot(project, episode_id)
             script_title = snapshot.production.title if snapshot.production else episode_id
             yield EpisodeSummary(id=episode_id, title=project.settings.episode_titles.get(episode_id, script_title)), snapshot
-
-    def _asset_path(self, project: _Project, asset: Asset | None) -> Path | None:
-        if asset is None or asset.path is None:
-            return None
-        path = self.workspace._checked_path(project.document.file.path.parent, asset.path)
-        try:
-            if stat.S_ISREG(path.stat().st_mode):
-                return path
-        except FileNotFoundError:
-            pass
-        return None
 
     def assets(self, project_id: str) -> AssetBrowser:
         project = self.scripts._open(project_id)
@@ -87,7 +75,7 @@ class ProjectBrowser:
                     versions.update((take.id, True) for take in by_fingerprint.get(fingerprint, []))
                 inventory[episode_id][name] = ProjectAsset(
                     id=name, file_name=Path(spec.path).name if spec.path else None,
-                    local_audio=self._asset_path(project, spec) is not None,
+                    local_audio=local_asset_path(self.workspace, root, spec) is not None,
                     prompt=effect.text if effect else None,
                     versions=[AssetVersion(id=take_id, current=current) for take_id, current in sorted(versions.items())],
                 )
@@ -179,7 +167,7 @@ class ProjectBrowser:
     def asset_file(self, project_id: str, asset_id: str, episode_id: str | None) -> FileResponse | StreamingResponse:
         project = self.scripts._open(project_id)
         assets = project.settings.assets if episode_id is None else project.settings.episode_assets.get(episode_id, {})
-        path = self._asset_path(project, assets.get(asset_id))
+        path = local_asset_path(self.workspace, project.document.file.path.parent, assets.get(asset_id))
         if path is None:
             raise StudioError(404, "asset_not_found", "This asset has no local audio file.")
         try:

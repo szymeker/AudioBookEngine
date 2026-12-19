@@ -5,8 +5,8 @@ from os.path import relpath
 from audiobook_engine.compiler import Compilation
 from audiobook_engine.script import SoundEffect
 from audiobook_engine.sound_effects import estimate_sound_effect, generate_sound_effect, validate_sound_effect
-from audiobook_engine.studio.audio import check_state
 from audiobook_engine.studio.contracts import EffectGeneration, EffectQuote, EffectRequest, GeneratedEffect, StudioError
+from audiobook_engine.studio.media import check_state
 from audiobook_engine.studio.scripts import EpisodeScripts, _conflict
 from audiobook_engine.studio.workspace import _Project
 from audiobook_engine.take_library import TakeError

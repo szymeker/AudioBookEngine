@@ -11,12 +11,13 @@ from fastapi import BackgroundTasks
 from audiobook_engine.paid_synthesis import (
     Estimate, estimate_synthesis, pending_synthesis, reconcile_synthesis, run_paid_synthesis, validate_synthesis,
 )
-from audiobook_engine.studio.audio import EpisodeAudio, check_state, state_path
+from audiobook_engine.studio.audio import EpisodeAudio
 from audiobook_engine.studio.contracts import (
     CreditConfirmation, ReviewLine, StudioError, SynthesisQuote, SynthesisRequest, SynthesisReview,
     SynthesisSettlement, SynthesisStatus,
 )
 from audiobook_engine.studio.job_store import SynthesisJob
+from audiobook_engine.studio.media import check_state, state_path
 from audiobook_engine.synthesis import canonical_json, fingerprint
 from audiobook_engine.take_library import TakeError, TakeLibrary
 

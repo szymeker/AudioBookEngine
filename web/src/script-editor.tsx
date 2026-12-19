@@ -210,7 +210,7 @@ function ScriptEditor({ initial, project, episode, onDirty }: {
       const stem = assetIdFromFilename(file.name);
       const asset = base.options.assets.includes(stem) ? `${stem}-${id.slice(0, 8)}` : stem;
       const updated = await api.registerAsset(project, episode, base.revision, asset, id);
-      attachAsset(updated, draft, cueId, asset);
+      attachAsset(updated, draft, cueId, { asset });
       setStatus("Audio imported. Save the script to attach it.");
     } catch (error) {
       setStatus("");
@@ -222,22 +222,22 @@ function ScriptEditor({ initial, project, episode, onDirty }: {
     }
   }
 
-  function attachAsset(updated: EpisodeScript, production: Production, cueId: string, asset: string) {
+  function attachAsset(updated: EpisodeScript, production: Production, cueId: string, change: Partial<Cue>) {
     setBase(updated);
     edit({ ...production, scenes: production.scenes.map(scene => ({
-      ...scene, events: scene.events.map(cue => cue.id === cueId ? { ...cue, asset } : cue),
+      ...scene, events: scene.events.map(cue => cue.id === cueId ? { ...cue, ...change } : cue),
     })) });
   }
 
-  async function generateEffect(request: EffectRequest, cap: number) {
+  async function generateEffect(request: EffectRequest, cap: number, description: string) {
     if (!draft || !activeEffectCue || pending.current || conflict) throw new Error("The script editor is busy.");
     pending.current = true;
     setBusy(true);
     try {
       const { script, take_id } = await api.generateEffect(project, episode, request, cap);
-      if (request.name !== activeEffectCue.asset) {
-        attachAsset(script, draft, activeEffectCue.id, request.name);
-        setStatus("Effect ready. Save the script to attach it.");
+      if (request.name !== activeEffectCue.asset || !activeEffectCue.description?.trim()) {
+        attachAsset(script, draft, activeEffectCue.id, { asset: request.name, description });
+        setStatus("Effect ready. Save the script to keep the cue and its description.");
       } else {
         setBase(script);
         if (!dirty) setDraft(script.production);
@@ -306,7 +306,8 @@ function ScriptEditor({ initial, project, episode, onDirty }: {
         onComplete={refreshTakes} onClose={() => setReview(undefined)} />}
       {activeEffectCue && base.mode !== "manual" && (
         <EffectEditor key={activeEffectCue.id} project={project} episode={episode} revision={base.revision}
-          cue={activeEffectCue.id} asset={activeEffectCue.asset} effects={base.options.sound_effects}
+          cue={activeEffectCue.id} asset={activeEffectCue.asset} description={activeEffectCue.description}
+          effects={base.options.sound_effects} assetWavs={base.options.asset_wavs}
           disabled={busy || !!conflict} onGenerate={generateEffect} onClose={() => {
             setEffectCue(undefined);
             jumpToCue(activeEffectCue.id);

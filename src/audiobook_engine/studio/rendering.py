@@ -26,9 +26,10 @@ from audiobook_engine.release import (
     verify_release_files,
 )
 from audiobook_engine.sound_effects import resolve_sound_effects
-from audiobook_engine.studio.audio import EpisodeAudio, check_state, state_path
+from audiobook_engine.studio.audio import EpisodeAudio
 from audiobook_engine.studio.contracts import MixApproval, RenderRequest, RenderStatus, StudioError
 from audiobook_engine.studio.job_store import RenderJob, RenderJobs
+from audiobook_engine.studio.media import check_state, state_path
 from audiobook_engine.studio.workspace import managed_path
 from audiobook_engine.synthesis import canonical_json, fingerprint
 from audiobook_engine.take_library import TakeError, TakeLibrary
