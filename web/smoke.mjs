@@ -381,10 +381,12 @@ async function verifySynthesis(page, requests) {
   await synthesis.getByText("Episode credits remaining", { exact: true }).waitFor();
   assert.equal(await synthesis.getByText("Jak brzmią te kroki?", { exact: true }).count(), 1);
   assert.equal(await readFile(requests, "utf8"), "");
-  await synthesis.getByLabel("Authorize up to (credits)").fill("9");
+  const authorization = synthesis.getByLabel("Authorize up to (credits)");
+  assert.equal(await authorization.inputValue(), "25");
+  await authorization.fill("9");
   const retake = synthesis.getByRole("button", { name: "Retake", exact: true });
   assert.equal(await retake.isDisabled(), true);
-  await synthesis.getByLabel("Authorize up to (credits)").fill("10");
+  await authorization.fill("10");
   await retake.dblclick();
   await synthesis.getByText("Synthesis running…", { exact: true }).waitFor();
   await page.reload();
@@ -402,7 +404,7 @@ async function verifySynthesis(page, requests) {
   await synthesis.getByText("Request 1 settled at 14 credits.", { exact: true }).waitFor();
   await reconciliation.waitFor({ state: "hidden" });
   assert.equal(await readFile(requests, "utf8"), "1");
-  await synthesis.getByLabel("Authorize up to (credits)").fill("10");
+  assert.equal(await authorization.inputValue(), "11");
   await retake.click();
   await synthesis.getByText("Generated 1 take using 3 credits.", { exact: true }).waitFor();
   await reconciliation.waitFor({ state: "hidden" });

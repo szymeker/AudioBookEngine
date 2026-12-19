@@ -126,9 +126,9 @@ export function SynthesisEditor({ project, episode, revision, target, cues, dirt
 
   async function updateEstimate() {
     setReview(undefined);
-    setCap("");
     if (!target || dirty) return;
     const quote = await api.reviewSynthesis(project, episode, revision, target.cue, variantCount);
+    setCap(quote.remaining?.toString() ?? "");
     setReview({ quote, target, revision });
   }
 
