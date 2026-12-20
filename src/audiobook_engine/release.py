@@ -34,6 +34,7 @@ _ESSENTIAL_FILES = {
 _PLAN_DIAGNOSTICS = {"missing_takes", "take_errors", "take_warnings"}
 _TAKE_DIAGNOSTICS = {"take_status", "take_issue", "override_path"}
 _PLAYBACK_DEVICES = ["headphones", "small speaker"]
+_EXPORT_METADATA = {"build_id", "listening_approval", "usage"}
 
 
 @dataclass(frozen=True)
@@ -207,12 +208,47 @@ def read_candidate(directory: Path, build_id: str) -> dict:
     data = _read_json(
         directory / "manifest.json", f"Release candidate {build_id} is missing. Run build --release.",
     )
+    _verify_candidate_manifest(data, build_id)
+    return data
+
+
+def _verify_candidate_manifest(data: dict, build_id: str) -> None:
     files = data.get("files")
+    try:
+        digest = _data_hash(data)
+    except (ValueError, RecursionError) as exc:
+        raise BuildError(f"Release candidate {build_id} has an invalid manifest.") from exc
     if (
-        _data_hash(data) != build_id or not isinstance(files, dict) or not _ESSENTIAL_FILES <= files.keys()
+        digest != build_id or not isinstance(files, dict) or not _ESSENTIAL_FILES <= files.keys()
         or any(Path(name).name != name or name in (".", "..") for name in files)
     ):
         raise BuildError(f"Release candidate {build_id} has an invalid manifest.")
+
+
+def _listening_approval_build_id(approval: dict) -> str:
+    build_id = approval.get("build_id")
+    reviewer = approval.get("reviewer")
+    if (
+        approval.get("schema_version") != 1 or not isinstance(build_id, str)
+        or not isinstance(reviewer, str) or not reviewer.strip()
+        or not isinstance(approval.get("approved_at"), str) or not approval["approved_at"].strip()
+        or approval.get("listened_on") != _PLAYBACK_DEVICES
+    ):
+        raise BuildError("Invalid listening approval. Approve a current release candidate.")
+    return build_id
+
+
+def read_exported_release_manifest(directory: Path, episode: str, build_id: str) -> dict:
+    """Verify a published manifest using its original, content-addressed candidate fields."""
+    if not _HASH.fullmatch(build_id):
+        raise BuildError("Use the full audio build ID.")
+    data = _read_json(directory / "manifest.json", f"Exported audio release {build_id} is missing.")
+    if data.get("schema_version") != 1 or data.get("episode") != episode or data.get("build_id") != build_id:
+        raise BuildError(f"Exported audio release {build_id} has an invalid schema, episode or build ID.")
+    approval = data.get("listening_approval")
+    if not isinstance(approval, dict) or _listening_approval_build_id(approval) != build_id:
+        raise BuildError(f"Invalid listening approval for exported audio release {build_id}.")
+    _verify_candidate_manifest({key: value for key, value in data.items() if key not in _EXPORT_METADATA}, build_id)
     return data
 
 
@@ -328,14 +364,7 @@ def publish_release(compilation: Compilation, report: dict, *, expected_build_id
     """Publish the approved revision of an already compiled production."""
     inputs = release_inputs(compilation)
     approval = _read_json(approval_path(compilation), "No listening approval. Run approve --mix after review.")
-    build_id = approval.get("build_id")
-    reviewer = approval.get("reviewer")
-    if (
-        approval.get("schema_version") != 1 or not isinstance(build_id, str)
-        or not isinstance(reviewer, str) or not reviewer.strip()
-        or not isinstance(approval.get("approved_at"), str) or approval.get("listened_on") != _PLAYBACK_DEVICES
-    ):
-        raise BuildError("Invalid listening approval. Approve a current release candidate.")
+    build_id = _listening_approval_build_id(approval)
     if expected_build_id is not None and build_id != expected_build_id:
         raise BuildError("Approve this release candidate before exporting it.")
     directory = compilation.output_dir / "review" / build_id

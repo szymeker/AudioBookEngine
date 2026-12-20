@@ -27,15 +27,15 @@ def check_environment(project: str | Path | None = None) -> list[Check]:
     except ProjectError as exc:
         workspace = Check("Workspace", False, str(exc))
 
-    ffmpeg, executable = _check_tool("ffmpeg", "FFmpeg")
-    ffprobe, _ = _check_tool("ffprobe", "ffprobe")
+    ffmpeg, executable = check_tool("ffmpeg", "FFmpeg")
+    ffprobe, _ = check_tool("ffprobe", "ffprobe")
     checks = [workspace, ffmpeg, ffprobe]
     if executable and ffmpeg.ok:
         checks.extend(_check_codecs(executable, kind) for kind in _REQUIRED_CODECS)
     return checks
 
 
-def _tool_output(executable: str, option: str) -> str:
+def tool_output(executable: str, option: str) -> str:
     return subprocess.run(
         [executable, option],
         check=True,
@@ -47,12 +47,12 @@ def _tool_output(executable: str, option: str) -> str:
     ).stdout
 
 
-def _check_tool(command: str, name: str) -> tuple[Check, str | None]:
+def check_tool(command: str, name: str) -> tuple[Check, str | None]:
     executable = shutil.which(command)
     if executable is None:
         return Check(name, False, f"{command} was not found on PATH."), None
     try:
-        output = _tool_output(executable, "-version").strip().splitlines()
+        output = tool_output(executable, "-version").strip().splitlines()
     except (OSError, subprocess.SubprocessError) as exc:
         return Check(name, False, str(exc)), executable
     return Check(name, True, output[0] if output else executable), executable
@@ -61,7 +61,7 @@ def _check_tool(command: str, name: str) -> tuple[Check, str | None]:
 def _check_codecs(executable: str, kind: str) -> Check:
     name = f"FFmpeg {kind}"
     try:
-        listing = _tool_output(executable, f"-{kind}")
+        listing = tool_output(executable, f"-{kind}")
     except (OSError, subprocess.SubprocessError) as exc:
         return Check(name, False, str(exc))
 

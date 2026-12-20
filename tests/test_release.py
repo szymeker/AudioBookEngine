@@ -173,6 +173,19 @@ def test_release_round_trip_and_stale_listening_approval(workspace, tmp_path):
     assert (workspace / "output" / revised.name / "manifest.json").is_file()
     assert all(_digest(output / name) == digest for name, digest in manifest["files"].items())
 
+    production = _cli(workspace, "video", "sources", "EP", "--match-mp3", str(output / "distribution.mp3"))
+    assert candidate.name[:12] in production and revised.name[:12] in production
+    assert "Próba wydania" in production and "4.800 s" in production
+    assert production.count("[MP3 match]") == 1
+    assert f"{candidate.name[:12]}  Próba wydania  4.800 s [MP3 match]" in production
+
+    master = output / "master.wav"
+    original = sf.info(master)
+    _tone(master, original.frames / original.samplerate, 333)
+    remaining = _cli(workspace, "video", "sources", "EP")
+    assert f"Rejected {candidate.name}" in remaining and "master.wav is missing or has changed" in remaining
+    assert f"{revised.name[:12]}  Próba wydania" in remaining
+
 
 def test_requires_provenance_for_current_media_and_blocks_marked_fixtures(workspace):
     project = workspace / "project.yaml"

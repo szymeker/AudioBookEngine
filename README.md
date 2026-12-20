@@ -339,6 +339,26 @@ Back up the authoring files, original media, and entire `.audiobook/` directory,
 
 Restore the project to a clean directory, use the Python and FFmpeg versions in the manifest, and install the locked dependencies before going offline. Run `build S01E01 --release` against the restored project. Compare the transcript and timeline SHA-256 values under `files`, and the decoded master hash under `qc.audio["master.wav"].decoded_pcm_sha256`. That hash covers interleaved little-endian 32-bit samples from the decoded 24-bit WAV. If the restored build ID matches the approval, run `release S01E01` to reproduce the package offline.
 
+## Check audio sources for video
+
+Use the optional video extra to check FFmpeg and ffprobe, H.264 and AAC encoding, the filters used by the video workflow, PNG and JPEG support, the bundled subtitle font, and available project disk space.
+
+```bash
+uv sync --locked --extra video
+./audiobook --project /path/to/project video doctor
+```
+
+Video diagnostics report FFmpeg text filters as optional. Pillow provides image support and access to the bundled Lato Regular font. [Lato source and license](https://github.com/google/fonts/tree/main/ofl/lato)
+
+List the exported audio releases for an episode. Each verified release shows its archived title, duration, and full build ID. Supply an MP3 to identify all releases whose `distribution.mp3` is byte-identical.
+
+```bash
+./audiobook --project /path/to/project video sources EPISODE
+./audiobook --project /path/to/project video sources EPISODE --match-mp3 /path/to/episode.mp3
+```
+
+The source check uses the episode directory mapped in `project.yaml`. It reads the approval from each archived export, recomputes the original manifest ID, verifies the source file checksums and compares the master's frame count and sample rate with the timeline. It reports rejected exports separately. Builds under `output/review` are listening candidates. Listing sources works with the standard audio installation.
+
 ## Run tests
 
 After installation, run the tests from the engine directory with `uv run --locked --no-sync pytest`. Pytest disables Python network sockets by default. Tests use temporary workspaces and synthetic audio. Set up FFmpeg on `PATH` to include the WAV and MP3 build integration test.

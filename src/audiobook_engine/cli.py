@@ -18,10 +18,12 @@ from audiobook_engine.sound_effects import estimate_sound_effect, fetch_sound_ef
 from audiobook_engine.synthesis import FakeProvider
 from audiobook_engine.take_library import TakeError, TakeLibrary
 from audiobook_engine.takes import Generation, TakeSession
+from audiobook_engine.video.cli import video
 
 app = typer.Typer(help="Local audiobook production tools.", no_args_is_help=True)
 sfx = typer.Typer(help="Estimate, generate or fetch a sound effect by asset ID.", no_args_is_help=True)
 app.add_typer(sfx, name="sfx")
+app.add_typer(video, name="video")
 FakeOption = Annotated[bool, typer.Option("--fake", help="Use the offline test provider to create synthetic tones.")]
 OptionalLine = Annotated[str | None, typer.Argument(help="Dialogue line ID.")]
 CharacterOption = Annotated[str | None, typer.Option(help="Only consider dialogue for this character ID.")]

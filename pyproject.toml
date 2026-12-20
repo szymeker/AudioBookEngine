@@ -16,6 +16,9 @@ dependencies = [
     "uvicorn>=0.34,<1",
 ]
 
+[project.optional-dependencies]
+video = ["pillow>=12,<13"]
+
 [project.scripts]
 audiobook = "audiobook_engine.cli:app"
 
