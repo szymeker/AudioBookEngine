@@ -8,7 +8,7 @@ from pathlib import Path
 import soundfile as sf
 
 from audiobook_engine.build import BuildError
-from audiobook_engine.project import ProjectError, load_project
+from audiobook_engine.project import Project, ProjectError, load_project
 from audiobook_engine.release import read_exported_release_manifest, verify_release_files
 
 _BUILD_ID = re.compile(r"[a-f0-9]{64}")
@@ -35,13 +35,20 @@ class RejectedSource:
     reason: str
 
 
-def _episode_output(episode: str, project: str | Path | None) -> Path:
-    selected = load_project(project)
+def episode_directory(selected: Project, episode: str) -> Path:
     episodes = selected.settings.get("episodes")
     location = episodes.get(episode) if isinstance(episodes, dict) else None
     if not isinstance(location, str) or not location.strip():
         raise ProjectError(f"{selected.manifest}: missing episode directory for {episode!r}.")
-    output = (selected.root / location / "output").resolve()
+    directory = (selected.root / location).resolve()
+    if not directory.is_relative_to(selected.root):
+        raise ProjectError(f"{selected.manifest}: the episode directory is outside the project.")
+    return directory
+
+
+def _episode_output(episode: str, project: str | Path | None) -> Path:
+    selected = load_project(project)
+    output = (episode_directory(selected, episode) / "output").resolve()
     if not output.is_relative_to(selected.root):
         raise ProjectError(f"{selected.manifest}: the episode output is outside the project.")
     return output

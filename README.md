@@ -359,6 +359,36 @@ List the exported audio releases for an episode. Each verified release shows its
 
 The source check uses the episode directory mapped in `project.yaml`. It reads the approval from each archived export, recomputes the original manifest ID, verifies the source file checksums and compares the master's frame count and sample rate with the timeline. It reports rejected exports separately. Builds under `output/review` are listening candidates. Listing sources works with the standard audio installation.
 
+## Plan video and import artwork
+
+```bash
+./audiobook --project /path/to/project video brief EPISODE --audio-build FULL_BUILD_ID
+./audiobook --project /path/to/project video validate EPISODE --draft
+./audiobook --project /path/to/project video import EPISODE --manifest /path/to/batch/images.yaml
+./audiobook --project /path/to/project video status EPISODE --json
+./audiobook --project /path/to/project video select EPISODE IMAGE_ID FULL_SHA256
+```
+
+The brief command prints the path to a revision under the episode's `output/video/brief` directory. It contains archived speech paired with event IDs and sample times, a storyboard template, a report of gaps for the selected range, and a catalog of visual references. Use `--from EVENT --until EVENT` to prepare an excerpt with an exclusive end. The brief includes `assets/visual/style.md` when available. To include a reference image, add `--reference ID` for each selected ID. Define references in `assets/visual/references.yaml` with `schema_version: 1` and a `references` mapping from IDs to entries with `description` and `path` fields. Reference paths are relative to `assets/visual`.
+
+Copy the template into the mapped episode directory as `video.yaml` and fill in the shots. An `at` value can be an event ID, `0` for the beginning of the master, or an anchor such as `{event: D002, point: end, offset_ms: 100}`. The first shot starts at the beginning of the storyboard range. Each shot ends where the next begins, and the final shot ends with the range. Use `portrait_image` for a dedicated portrait ID or `portrait_crop: [left, top, width, height]` for a 9:16 crop in normalized image coordinates. Use `validate --draft` before generating illustrations, then `status` to find pending artwork and available versions. Both commands support `--json`.
+
+Put each batch's `images.yaml` next to its artwork. The file paths are relative to that directory.
+
+```yaml
+schema_version: 1
+episode: EPISODE
+images:
+  - id: bridge-bend
+    file: bridge-bend.png
+    orientation: landscape
+    source: Generated from approved project references
+    rights: Approved for this production
+    references: [bridge]
+```
+
+Import accepts fully decodable PNG or JPEG files up to 32 MiB and 40 million pixels. Orientations are `landscape` and `portrait`, with proportions within a factor of 1.25 of 16:9 or 9:16, respectively. Apply EXIF rotation before importing. The first version becomes selected, and subsequent versions are available through `video select`. Reimporting identical bytes and metadata preserves the index. To complete provenance or clear `review_required`, reimport the same bytes with the updated fields. Valid files in a mixed batch are imported, and the command exits with an error if any item was rejected.
+
 ## Run tests
 
 After installation, run the tests from the engine directory with `uv run --locked --no-sync pytest`. Pytest disables Python network sockets by default. Tests use temporary workspaces and synthetic audio. Set up FFmpeg on `PATH` to include the WAV and MP3 build integration test.
