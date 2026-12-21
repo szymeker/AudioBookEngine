@@ -433,6 +433,8 @@ Artwork defaults to `rights_scope: review` for local evaluation. After verifying
 
 Approval records the reviewer, date and checksums of the candidate they watched. Approval and export both require current inputs, complete files and release rights for every used illustration. Export verifies the staged files again, then publishes the whole local package atomically under `output/video/release/VIDEO_ID`. Find upload assets in `media` and the manifest, approval, technical report, shot grids and publishing notes in `review`.
 
+The episode's **Video** page in Audiobook Studio uses the same storyboard, artwork and renderer. See [Edit and release video](docs/studio-api.md#edit-and-release-video) for the browser workflow and API.
+
 ## Run tests
 
 After installation, run the tests from the engine directory with `uv run --locked --no-sync pytest`. Pytest disables Python network sockets by default. Tests use temporary workspaces and synthetic audio. Set up FFmpeg on `PATH` to include the WAV and MP3 build integration test.

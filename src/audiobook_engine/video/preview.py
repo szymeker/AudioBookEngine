@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -170,6 +171,7 @@ def _render_frames(
     stream: BinaryIO, shots: list[tuple[PreviewShot, Artwork]], render: RenderPlan,
     captions: list[Caption], rate: int, font: ImageFont.FreeTypeFont,
     pauses: list[tuple[int, int]],
+    checkpoint: Callable[[], None] | None = None,
 ) -> list[dict]:
     from PIL import Image, ImageDraw
 
@@ -211,6 +213,8 @@ def _render_frames(
         previous = None
         pixels = b""
         for frame_num in range(shot.first, shot.last):
+            if checkpoint is not None and (frame_num - shot.first) % FPS == 0:
+                checkpoint()
             text = next((text for start, end, text in reversed(active_cards) if start <= frame_num < end), "")
             phase = 0.0
             if moving:
@@ -232,6 +236,7 @@ def _render_frames(
 
 def render_preview(
     workspace: VideoWorkspace, span: Span | None = None, orientation: Orientation | None = None, clip_id: str | None = None,
+    *, progress: Callable[[str], None] = lambda _: None, checkpoint: Callable[[], None] | None = None,
 ) -> Path:
     storyboard = resolve_storyboard(workspace)
     timing = storyboard.timing
@@ -258,9 +263,11 @@ def render_preview(
     destination = managed_path(directory, uuid4().hex)
     with TemporaryDirectory(dir=directory, prefix=".preview-") as temp:
         staged = Path(temp)
-        report = render_video(storyboard, render, shots, staged / "preview.mp4", warnings)
+        progress("Rendering preview")
+        report = render_video(storyboard, render, shots, staged / "preview.mp4", warnings, checkpoint=checkpoint)
         read_audio_source(workspace.episode, timing.source.build_id, workspace.project.manifest)
         (staged / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        progress("Saving preview")
         if not publish_directory(staged, destination):
             raise VideoError("A preview with the same ID already exists.")
     return destination
@@ -298,7 +305,7 @@ def prepare_shots(
 
 def render_video(
     storyboard: ResolvedStoryboard, render: RenderPlan, shots: list[tuple[PreviewShot, Artwork]],
-    movie: Path, warnings: list[str], *, font_path: Path = SUBTITLE_FONT,
+    movie: Path, warnings: list[str], *, font_path: Path = SUBTITLE_FONT, checkpoint: Callable[[], None] | None = None,
 ) -> dict:
     try:
         from PIL import ImageFont
@@ -330,7 +337,7 @@ def render_video(
         with subprocess.Popen(command, stdin=subprocess.PIPE, stderr=errors) as process:
             assert process.stdin is not None
             try:
-                entries = _render_frames(process.stdin, shots, render, burned, rate, font, pauses)
+                entries = _render_frames(process.stdin, shots, render, burned, rate, font, pauses, checkpoint)
                 process.stdin.close()
                 process.wait()
             except BrokenPipeError:

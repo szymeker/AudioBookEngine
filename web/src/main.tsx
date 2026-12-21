@@ -7,12 +7,13 @@ import { ErrorMessage, errorMessage, ModeField } from "./components";
 import { ProjectEditor } from "./editor";
 import { BrowseProject } from "./project-browser";
 import { OpenScript } from "./script-editor";
+import { VideoEditor } from "./video-editor";
 import "./studio.css";
 
 function currentRoute() {
   const hash = window.location.hash;
   if (hash === "#new") return "new";
-  return /^#project\/([0-9a-f]{64}(?:\/browse\/(?:assets|cast)|\/[A-Za-z0-9][A-Za-z0-9_-]*)?)$/.exec(hash)?.[1] ?? "library";
+  return /^#project\/([0-9a-f]{64}(?:\/browse\/(?:assets|cast)|\/[A-Za-z0-9][A-Za-z0-9_-]*(?:\/video)?)?)$/.exec(hash)?.[1] ?? "library";
 }
 
 function CreateProject({ onCreate }: { onCreate: (project: Project) => void }) {
@@ -106,7 +107,7 @@ function App() {
   useEffect(() => {
     function syncRoute() {
       if (window.location.hash === activeHash.current) return;
-      if (scriptDirty.current && !window.confirm("Leave the script and discard your unsaved changes?")) {
+      if (scriptDirty.current && !window.confirm("Leave this page and discard your unsaved changes?")) {
         window.history.replaceState(null, "", activeHash.current);
         return;
       }
@@ -205,6 +206,8 @@ function App() {
             </>
           ) : projectId && (browsePage === "assets" || browsePage === "cast") ? (
             <BrowseProject key={route} project={projectId} page={browsePage} />
+          ) : episodeId && projectId && browsePage === "video" ? (
+            <VideoEditor key={route} project={projectId} episode={episodeId} onDirty={setScriptDirty} />
           ) : episodeId && projectId ? (
             <OpenScript key={route} project={projectId} episode={episodeId} onDirty={setScriptDirty} />
           ) : <OpenProject key={route} id={route} onUpdate={recordProject} />}

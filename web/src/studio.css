@@ -361,3 +361,30 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .render-issues, .render-qc ul, .release-downloads ul { margin: 0; padding-left: 20px; }
 .release-downloads summary { cursor: pointer; font-weight: 650; }
 .release-downloads ul { margin-top: 8px; columns: 2 185px; overflow-wrap: anywhere; }
+
+.video-section { display: grid; gap: 1rem; margin-block: 1rem; }
+.video-section h2, .video-section p { margin: 0; }
+.video-section fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.video-section summary { cursor: pointer; }
+.video-fields { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem; }
+.video-fields > .field { flex: 1 1 9rem; min-width: 0; }
+.video-fields > label { overflow-wrap: anywhere; }
+.video-event { display: grid; gap: 0.25rem; min-width: 0; }
+.video-crop legend, .video-clip legend { font-weight: 600; }
+.video-section fieldset.video-clip { border-top: 1px solid currentColor; padding-block: 0.75rem; display: grid; gap: 0.75rem; }
+.video-shot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: 0.5rem; }
+.video-shot { display: grid; align-content: start; gap: 0.25rem; padding: 0.45rem; color: inherit; background: transparent;
+  border: 1px solid currentColor; border-radius: 0.35rem; text-align: left; overflow-wrap: anywhere; }
+.video-shot[aria-pressed="true"] { outline: 2px solid currentColor; }
+.video-shot img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 0.2rem; }
+.video-version-grid { display: grid; gap: 0.5rem; }
+.video-version-grid img { display: block; width: min(12rem, 100%); max-height: 12rem; object-fit: contain; }
+.video-crop-image { position: relative; width: fit-content; max-width: 100%; overflow: hidden; }
+.video-crop-image img { display: block; width: min(100%, 28rem); height: auto; }
+.video-crop-image span { position: absolute; border: 2px solid white; box-shadow: 0 0 0 600px #0007; pointer-events: none; }
+.video-playback { position: relative; }
+.video-playback.portrait { width: min(100%, 26rem, 39.375vh); justify-self: center; }
+.video-player { display: block; width: 100%; max-height: 70vh; background: #17191f; }
+.video-caption-guide { position: absolute; inset: 72% 18% 16% 10%; border: 2px dashed white;
+  box-shadow: 0 0 0 1px #17191f; pointer-events: none; }
+.video-yaml { font-family: ui-monospace, monospace; }

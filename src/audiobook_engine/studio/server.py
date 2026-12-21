@@ -16,7 +16,10 @@ from fastapi.security import APIKeyHeader
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException
 
+from audiobook_engine.build import BuildError
+from audiobook_engine.project import ProjectError
 from audiobook_engine.script import Identifier, SHA256
+from audiobook_engine.script_input import ScriptError
 from audiobook_engine.studio.audio import EpisodeAudio
 from audiobook_engine.studio.browse import ProjectBrowser
 from audiobook_engine.studio.contracts import (
@@ -32,8 +35,10 @@ from audiobook_engine.studio.media import MP3_TYPE, WAV_TYPE, media_path, upload
 from audiobook_engine.studio.rendering import StudioRendering
 from audiobook_engine.studio.scripts import EpisodeScripts
 from audiobook_engine.studio.synthesis import StudioSynthesis
+from audiobook_engine.studio.video import add_video_routes
 from audiobook_engine.studio.workspace import Workspace
 from audiobook_engine.take_library import TakeError
+from audiobook_engine.video.workspace import VideoError
 
 HOST = "127.0.0.1"
 API = "/api/v1"
@@ -115,6 +120,13 @@ def create_app(
     @app.exception_handler(TakeError)
     async def take_error(_: Request, error: TakeError) -> JSONResponse:
         return _error(StudioError(409, "take_error", str(error)))
+
+    @app.exception_handler(VideoError)
+    @app.exception_handler(BuildError)
+    @app.exception_handler(ProjectError)
+    @app.exception_handler(ScriptError)
+    async def video_error(_: Request, error: Exception) -> JSONResponse:
+        return _error(StudioError(422, "video_error", str(error)))
 
     @app.exception_handler(OSError)
     async def io_error(_: Request, error: OSError) -> JSONResponse:
@@ -328,6 +340,7 @@ def create_app(
     def get_wav(project_id: ProjectID, media_id: MediaID) -> FileResponse:
         return FileResponse(media_path(workspace, project_id, media_id), media_type=WAV_TYPE)
 
+    add_video_routes(api, workspace, _require_write_header)
     app.include_router(api)
     if has_bundle:
         app.mount("/", StaticFiles(directory=bundle, html=True), name="studio-ui")

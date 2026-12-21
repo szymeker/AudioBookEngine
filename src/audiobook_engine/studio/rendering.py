@@ -44,8 +44,8 @@ class _Cancelled(Exception):
     pass
 
 
-def _try_lock(root: Path) -> BinaryIO | None:
-    handle = state_path(root, "studio-render.lock").open("a+b")
+def _try_lock(root: Path, name: str = "studio-render.lock") -> BinaryIO | None:
+    handle = state_path(root, name).open("a+b")
     try:
         fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:

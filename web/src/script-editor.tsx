@@ -266,6 +266,10 @@ function ScriptEditor({ initial, project, episode, onDirty }: {
   return (
     <>
       <a className="script-back" href={`#project/${project}`}>← Back to project</a>
+      <nav className="project-nav" aria-label="Episode pages">
+        <a href={`#project/${project}/${episode}`} aria-current="page">Script</a>
+        <a href={`#project/${project}/${episode}/video`}>Video</a>
+      </nav>
       <header className="page-header project-header">
         <div><h1>{base.title}</h1><p>Script editor · {episode}</p></div>
         <p className="save-status" role="status">{status || (dirty ? "Unsaved changes" : "")}</p>

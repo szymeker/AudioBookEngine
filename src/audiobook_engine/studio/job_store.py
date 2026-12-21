@@ -65,8 +65,9 @@ class RenderJob:
 
 
 class RenderJobs:
-    def __init__(self, database: sqlite3.Connection):
+    def __init__(self, database: sqlite3.Connection, *, video: bool = False):
         self.database = database
+        self.video = video
 
     def add(self, job_id: str, episode: str, snapshot: str, kind: str, scene_id: str | None) -> RenderJob:
         self.database.execute(
@@ -84,20 +85,22 @@ class RenderJobs:
 
     def get(self, episode: str, job_id: str) -> RenderJob | None:
         row = self.database.execute(
-            "SELECT * FROM studio_renders WHERE episode = ? AND id = ?", (episode, job_id),
+            "SELECT * FROM studio_renders WHERE episode = ? AND id = ? AND (kind GLOB 'video-*') = ?",
+            (episode, job_id, self.video),
         ).fetchone()
         return self._read(row) if row is not None else None
 
     def list(self, episode: str) -> list[RenderJob]:
         rows = self.database.execute(
-            """SELECT * FROM studio_renders WHERE episode = ?
-               ORDER BY rowid DESC LIMIT 20""", (episode,),
+            """SELECT * FROM studio_renders WHERE episode = ? AND (kind GLOB 'video-*') = ?
+               ORDER BY rowid DESC LIMIT 20""", (episode, self.video),
         )
         return [self._read(row) for row in rows]
 
     def active(self) -> RenderJob | None:
         row = self.database.execute(
-            "SELECT * FROM studio_renders WHERE status IN ('queued', 'running', 'cancelling')",
+            """SELECT * FROM studio_renders WHERE status IN ('queued', 'running', 'cancelling')
+               AND (kind GLOB 'video-*') = ?""", (self.video,),
         ).fetchone()
         return self._read(row) if row is not None else None
 

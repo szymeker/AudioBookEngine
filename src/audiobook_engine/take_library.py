@@ -86,6 +86,7 @@ class TakeLibrary:
         self.spend = SpendLedger(database)
         self.studio_jobs = StudioJobs(database)
         self.render_jobs = RenderJobs(database)
+        self.video_jobs = RenderJobs(database, video=True)
 
     @classmethod
     @contextmanager

@@ -38,6 +38,30 @@ Studio persists render progress and cue diagnostics. Refreshing or reopening the
 
 Review the candidate's audio and QC results. Confirm the listening review, enter the reviewer and select **Approve mix**. **Export release** writes the verified package to the episode's `output/<build-id>/` directory. **Release downloads** links each packaged file, including the WAV, MP3s, transcript, subtitles, timeline, QC reports, manifest, stems and supplied cover. The approval binds to the current render inputs and the same build ID used by the CLI.
 
+## Edit and release video
+
+Open **Video** from an episode. Choose a verified audio export, then create a storyboard, import a YAML file or prepare a brief with selected visual references. The shot editor uses archived event IDs and dialogue. Set the anchor, illustration, motion and crops for each shot, then define vertical clips and their target profiles. The YAML editor exposes the full storyboard schema. Structured saves regenerate YAML formatting. If `video.yaml` changes on disk, Studio keeps your draft and shows both saved versions before you resolve the conflict.
+
+Select multiple PNG or JPEG files and assign each one to an illustration ID. Studio reports the results per image and lets you compare and select imported versions. Choose the preview orientation and a clip, the storyboard range or a custom event range. The player supports shot seeking, landscape captions and a portrait caption guide. Render jobs persist by project and episode across page refreshes. An interrupted Studio process leaves a job available for inspection and retry.
+
+**Build candidate** runs the same renderer, checks and output profiles as `audiobook video build`. Review the MP4s, report and shot grids. After confirming artwork release rights, record the reviewer and export the approved package. The package uses the same content ID and files as the CLI. See [Approve and export video](../README.md#approve-and-export-video).
+
+### Video API
+
+The paths below are relative to `/api/v1/projects/{project_id}/episodes/{episode_id}/video`. Writes use the Studio header. Storyboard and render requests use the storyboard `revision`.
+
+| Method and path | Request or result |
+| --- | --- |
+| `GET /sources`, `GET /sources/{build_id}/events` | Verified audio releases, visual references and sample-accurate event times with dialogue |
+| `GET /storyboard`, `PUT /storyboard` | Saved YAML, editable plan, validation and artwork status. Save with `revision` and either `yaml` or `plan`. |
+| `POST /brief`, `GET /brief/{revision}/{name}` | Prepare with `revision`, `audio_build_id`, optional `span` and `references`. Download the resulting files. |
+| `POST /uploads`, `POST /images` | Upload raw PNG/JPEG bytes, then import with `revision` and the manifest's image entries using upload IDs in `file`. |
+| `GET /images/{image_id}/{digest}`, `PUT /images/{image_id}/selection` | View a stored version or select it with `revision` and `sha256`. |
+| `GET /jobs`, `POST /jobs` | Recent jobs or start a `preview` with optional `orientation`, `clip` or `span`, or a `build` with `targets` and optional `clip`. |
+| `GET /jobs/{job_id}`, `POST /jobs/{job_id}/cancel`, `GET /artifacts/{job_id}/{name}` | Job progress, cancellation and files. MP4s support HTTP Range. `captions.vtt` exposes the render's SRT in browser format when present. |
+| `GET /approvals/{video_id}`, `POST /approvals/{video_id}` | Verify a candidate and its rights or approve with `revision` and `reviewer`. |
+| `POST /releases/{video_id}`, `GET /releases/{video_id}/{folder}/{name}` | Export with `revision` and download files from `media` or `review`. |
+
 ## Build and verify the frontend
 
 The React and TypeScript source is in `web/`. Node.js and pnpm are only needed for frontend development. The build writes the offline assets to `src/audiobook_engine/studio/web/`, where the Python package can serve them directly. Commit regenerated assets with frontend changes.

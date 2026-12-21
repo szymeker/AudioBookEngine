@@ -1,6 +1,7 @@
 """Build a local video candidate using the storyboard and selected output profiles."""
 
 import shutil
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -131,20 +132,25 @@ def _snapshot(inputs: BuildInputs, directory: Path) -> BuildInputs:
     return replace(inputs, storyboard=storyboard, prepared=prepared)
 
 
-def _render_candidate(inputs: BuildInputs, staged: Path, font: Path) -> dict:
+def _render_candidate(
+    inputs: BuildInputs, staged: Path, font: Path, progress: Callable[[str], None],
+    checkpoint: Callable[[], None] | None,
+) -> dict:
     storyboard = inputs.storyboard
     timing = storyboard.timing
     reports = {}
     rendered = {}
     for target, plan in inputs.plans.items():
+        progress(f"Rendering {target}")
         movie = staged / f"{target}.mp4"
         shots, warnings = inputs.prepared[plan]
         if plan not in rendered:
-            report = render_video(storyboard, plan, shots, movie, warnings, font_path=font)
+            report = render_video(storyboard, plan, shots, movie, warnings, font_path=font, checkpoint=checkpoint)
             rendered[plan] = movie, report
         else:
             previous, report = rendered[plan]
             shutil.copyfile(previous, movie)
+        progress(f"Checking {target}")
         checks = check_movie(movie, plan, timing.source, report, font)
         reports[target] = {**report, "file": movie.name, "technical_checks": checks}
         if target == "youtube":
@@ -163,7 +169,10 @@ def _render_candidate(inputs: BuildInputs, staged: Path, font: Path) -> dict:
     return reports
 
 
-def build_video(workspace: VideoWorkspace, targets: tuple[str, ...], clip_id: str | None = None) -> Path:
+def build_video(
+    workspace: VideoWorkspace, targets: tuple[str, ...], clip_id: str | None = None,
+    *, progress: Callable[[str], None] = lambda _: None, checkpoint: Callable[[], None] | None = None,
+) -> Path:
     from audiobook_engine.video.package import read_candidate, verify_candidate_files, write_manifest
 
     if not targets or set(targets) - set(TARGETS) or len(set(targets)) != len(targets):
@@ -183,7 +192,7 @@ def build_video(workspace: VideoWorkspace, targets: tuple[str, ...], clip_id: st
         rendered.mkdir()
         snapshot_dir = Path(temp) / "inputs"
         snapshot = _snapshot(inputs, snapshot_dir)
-        reports = _render_candidate(snapshot, rendered, snapshot_dir / "font.ttf")
+        reports = _render_candidate(snapshot, rendered, snapshot_dir / "font.ttf", progress, checkpoint)
         report = {
             "video_id": inputs.id, "episode": workspace.episode, "title": inputs.storyboard.timing.source.title,
             "audio_build_id": inputs.identity["audio_build_id"], "targets": reports,
@@ -198,6 +207,7 @@ def build_video(workspace: VideoWorkspace, targets: tuple[str, ...], clip_id: st
                 raise VideoError("Candidate manifest checksum mismatch during staging.")
             if read_build_inputs(workspace, pinned_clips).id != inputs.id:
                 raise VideoError("Video inputs changed during rendering. Build the candidate again.")
+            progress("Saving candidate")
             if not publish_directory(staged, destination):
                 read_candidate(workspace, inputs.id)
     return destination

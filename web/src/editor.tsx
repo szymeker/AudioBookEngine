@@ -128,6 +128,8 @@ function Episodes({ project, blocked, error, save }: SectionProps) {
                 <div className="item-actions">
                   <a className="button quiet compact" href={`#project/${project.id}/${episode.id}`}
                     aria-label={`Edit script for ${episode.title}`}>Script</a>
+                  <a className="button quiet compact" href={`#project/${project.id}/${episode.id}/video`}
+                    aria-label={`Edit video for ${episode.title}`}>Video</a>
                   <button className="button quiet compact" disabled={blocked || editing !== undefined}
                     aria-label={`Rename ${episode.title}`} onClick={() => setEditing(episode.id)}>Rename</button>
                   <button className="button step-button" title="Move up" aria-label={`Move ${episode.title} up`}

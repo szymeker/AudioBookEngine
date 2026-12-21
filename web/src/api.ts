@@ -284,7 +284,7 @@ async function send(path: string, signal?: AbortSignal, method = "GET", body?: o
   return response;
 }
 
-async function request<T>(path: string, signal?: AbortSignal, method = "GET", body?: object): Promise<T> {
+export async function request<T>(path: string, signal?: AbortSignal, method = "GET", body?: object): Promise<T> {
   return (await send(path, signal, method, body)).json();
 }
 
@@ -292,7 +292,7 @@ function projectPath(id: string) {
   return `/projects/${encodeURIComponent(id)}`;
 }
 
-function episodePath(id: string, episode: string) {
+export function episodePath(id: string, episode: string) {
   return `${projectPath(id)}/episodes/${encodeURIComponent(episode)}`;
 }
 

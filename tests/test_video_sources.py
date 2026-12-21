@@ -548,3 +548,120 @@ def test_video_package_approval_checks_rights_files_and_project(exported_audio, 
     run("release", "--video", candidate.name, expect="stale")
     assert (released / "media" / "youtube.mp4").read_bytes() == media
     assert set(release_root.iterdir()) == {released}
+
+
+def test_studio_video_shares_cli_builds_and_isolates_matching_episode_ids(exported_audio):
+    import io
+
+    from fastapi.testclient import TestClient
+
+    from audiobook_engine.studio.server import create_app
+    from test_studio import API, ORIGIN, WRITE
+
+    Image = pytest.importorskip("PIL.Image")
+    project, create = exported_audio
+    (project / "project.yaml").write_text("schema_version: 1\nepisodes: {EP: story/episode}\n")
+    frames = 12000
+    time = np.arange(frames) / 48000
+    samples = np.stack((0.3 * np.sin(2 * np.pi * 440 * time), 0.2 * np.sin(2 * np.pi * 720 * time)), axis=1)
+    source = create(frames=frames, samples=samples, events=[], subtitles="")
+    plan = {"schema_version": 1, "episode": "EP", "audio_build_id": source.name,
+            "shots": [{"id": "V1", "at": 0, "image": "opening"}]}
+    other = project / "other"
+    other.mkdir()
+    shutil.copyfile(project / "project.yaml", other / "project.yaml")
+    shutil.copytree(project / "story", other / "story")
+    png = io.BytesIO()
+    Image.new("RGB", (160, 90), "blue").save(png, "PNG")
+    route = f"{API}/projects/{sha256(b'.').hexdigest()}/episodes/EP/video"
+    other_route = f"{API}/projects/{sha256(b'other').hexdigest()}/episodes/EP/video"
+
+    with TestClient(create_app(project), base_url=ORIGIN) as client:
+        assert client.get(f"{route}/sources").json()["sources"][0]["id"] == source.name
+        original = client.get(f"{route}/storyboard").json()
+        response = client.put(f"{route}/storyboard", headers=WRITE, json={"revision": original["revision"], "plan": plan})
+        assert response.status_code == 200, response.text
+        revision = response.json()["revision"]
+        assert client.put(f"{route}/storyboard", headers=WRITE, json={"revision": original["revision"], "plan": plan}).status_code == 409
+        assert client.get(f"{other_route}/storyboard").json()["plan"] is None
+
+        uploaded = client.post(f"{route}/uploads", headers={**WRITE, "Content-Type": "image/png"}, content=png.getvalue())
+        assert uploaded.status_code == 201
+        entries = [{"id": "opening", "file": uploaded.json()["id"], "orientation": "landscape",
+                    "source": "Fixture", "rights": "Available for the test release", "rights_scope": "release"}]
+        other_revision = client.get(f"{other_route}/storyboard").json()["revision"]
+        assert client.post(f"{other_route}/images", headers=WRITE, json={"revision": other_revision, "images": entries}).status_code == 404
+        imported = client.post(f"{route}/images", headers=WRITE, json={"revision": revision, "images": entries})
+        assert imported.status_code == 200, imported.text
+        image = imported.json()["results"][0]
+        assert image["outcome"] == "imported"
+        assert client.get(f"{route}/images/opening/{image['digest']}").content == png.getvalue()
+
+        started = client.post(f"{route}/jobs", headers=WRITE, json={"revision": revision, "kind": "build", "targets": ["youtube"]})
+        assert started.status_code == 202, started.text
+        job_id = started.json()["id"]
+        ready = client.get(f"{route}/jobs/{job_id}").json()
+        assert ready["status"] == "completed", ready
+        assert client.get(f"{other_route}/jobs/{job_id}").status_code == 404
+        assert client.get(f"{route.removesuffix('/video')}/renders").json() == []
+        movie = f"{route}/artifacts/{job_id}/youtube.mp4"
+        assert client.get(movie, headers={"Range": "bytes=0-31"}).status_code == 206
+
+        video_id = ready["output"]
+        cli = CliRunner().invoke(app, ["--project", str(project), "video", "build", "EP"])
+        assert cli.exit_code == 0, cli.output
+        assert Path(cli.output.strip()).name == video_id
+        response = client.post(f"{route}/approvals/{video_id}", headers=WRITE, json={"revision": revision, "reviewer": "Test"})
+        assert response.status_code == 200, response.text
+        response = client.post(f"{route}/releases/{video_id}", headers=WRITE, json={"revision": revision})
+        assert response.status_code == 200, response.text
+        download = f"/releases/{video_id}/media/youtube.mp4"
+        assert client.get(f"{route}{download}").content == client.get(movie).content
+        assert client.get(f"{other_route}{download}").status_code == 404
+
+    with TestClient(create_app(project), base_url=ORIGIN) as reopened:
+        job, = reopened.get(f"{route}/jobs").json()
+        assert (job["id"], job["status"]) == (job_id, "completed")
+
+
+def test_studio_video_job_can_be_cancelled_before_publication(storyboard_episode, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from fastapi.testclient import TestClient
+
+    from audiobook_engine.studio import video
+    from audiobook_engine.studio.server import create_app
+    from test_studio import API, ORIGIN, WRITE
+
+    project, *_ = storyboard_episode
+    (project / "project.yaml").write_text("schema_version: 1\nepisodes: {EP: story/episode}\n")
+    route = f"{API}/projects/{sha256(b'.').hexdigest()}/episodes/EP/video"
+    entered, finish = Event(), Event()
+
+    def render(*args, progress, **kwargs):
+        progress("Rendering preview")
+        entered.set()
+        assert finish.wait(10)
+        progress("Saving preview")
+        pytest.fail("The cancelled job reached publication.")
+
+    monkeypatch.setattr(video, "render_preview", render)
+    with TestClient(create_app(project), base_url=ORIGIN) as client, ThreadPoolExecutor(max_workers=1) as pool:
+        revision = client.get(f"{route}/storyboard").json()["revision"]
+        payload = {"revision": revision, "kind": "preview"}
+        first = pool.submit(client.post, f"{route}/jobs", headers=WRITE, json=payload)
+        try:
+            assert entered.wait(10)
+            running, = client.get(f"{route}/jobs").json()
+            job_id = running["id"]
+            assert running["status"] == "running"
+            duplicate = client.post(f"{route}/jobs", headers=WRITE, json=payload)
+            assert duplicate.json()["id"] == job_id
+            cancel = client.post(f"{route}/jobs/{job_id}/cancel", headers=WRITE)
+            assert cancel.json()["status"] == "cancelling"
+        finally:
+            finish.set()
+        assert first.result().status_code == 202
+        cancelled = client.get(f"{route}/jobs/{job_id}").json()
+        assert cancelled["status"] == "cancelled" and "output" not in cancelled

@@ -225,8 +225,9 @@ def _read_anchor(timing: Timing, anchor: Anchor | Literal[0], document: YamlInpu
         raise _invalid(document, position, str(exc)) from exc
 
 
-def resolve_storyboard(workspace: VideoWorkspace) -> ResolvedStoryboard:
-    document = read_yaml(workspace.path("video.yaml"))
+def resolve_storyboard(workspace: VideoWorkspace, document: YamlInput | None = None) -> ResolvedStoryboard:
+    if document is None:
+        document = read_yaml(workspace.path("video.yaml"))
     try:
         plan = document.validate(Storyboard)
     except ScriptError as exc:
