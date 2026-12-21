@@ -136,6 +136,16 @@ See the [backend review](docs/backend-review.md) for the engine entry points, ve
 - [x] **10d.2** Link missing media to cues, flag outdated previews, block stale approvals and support QC review, approval and downloads.
 - [x] **10d.3** Passed all four [Playwright scenarios](IMPLEMENTATION_PLAN.md#8-web-studio), including CLI audio parity, offline export, conflict handling and spending safeguards without ChatGPT or an OpenAI account.
 
+## 11 Video
+
+- [x] **11C.1** Render [local landscape and portrait previews](README.md#render-a-local-video-preview) from an archived master, with sample-based cuts, draft captions and protected pauses. On a working copy of S01E02, checked the 57.72 s landscape excerpt, the 25.05 s portrait clip and 90 held frames during the prediction pause.
+- [x] **11C.2** Rendered the illustrated S01E02 pilot with 12 images, including dedicated portrait compositions for the flat bridge, bend, landing and feather. Verified the three excerpts with FFmpeg and ffprobe. The fruit stays on the bridge until the fall, and P002 holds one image without captions for 90 frames. Keep the two landscape detail cuts and the dedicated portrait compositions. The episode's preview package records render times, artwork revisions and the visual review. Producer review on a phone remains open before the full episode.
+- [x] **11D.1** Build [local video candidates](README.md#build-local-video-candidates) for full-length YouTube, Spotify Clips and Shorts. Support clip selection, a named thumbnail shot and one encode for a shared vertical clip. Verified the Spotify and Shorts profiles with the S01E02 pilot assets on a working copy.
+- [x] **11D.2** Complete the 30-shot S01E02 storyboard with the V3 landscape revisions and the dedicated portrait compositions for the selected clip.
+- [ ] **11D.3** Add dissolves with reveal protection, manual caption timing and text edits, and a reusable render cache.
+- [x] **11E.1** Verify candidate media, record stable build IDs and rights, and [approve and export a local package](README.md#approve-and-export-video). Tested with synthetic audio and artwork, including interrupted staging, stale candidates, checksum mismatches and separate projects with the same episode ID.
+- [ ] **11E.2** Record release rights for the S01E02 V3 artwork, review the candidate and export the first approved production package.
+
 ## Pilot log
 
 Record the build ID and listening outcome when each pilot is reviewed. Add a row for each subsequent review so earlier decisions remain visible.

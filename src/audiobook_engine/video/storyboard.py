@@ -68,6 +68,14 @@ class Shot(StrictModel):
     reveal_at: Anchor | None = None
 
 
+class Publishing(StrictModel):
+    title: NonBlank
+    clip_title: NonBlank
+    description: NonBlank
+    audience: NonBlank | None = None
+    ai_disclosure: NonBlank | None = None
+
+
 class Storyboard(StrictModel):
     schema_version: Version1
     episode: Identifier
@@ -76,6 +84,8 @@ class Storyboard(StrictModel):
     shots: list[Shot]
     clips: list[Clip] = Field(default_factory=list)
     protected_pauses: list[Identifier] = Field(default_factory=list)
+    thumbnail_shot: Identifier | None = None
+    publishing: Publishing | None = None
 
 
 @dataclass(frozen=True)
@@ -115,6 +125,27 @@ class Timing:
         if first >= last:
             raise VideoError("the start must precede the end.")
         return first, last
+
+    def cut_warnings(self, title: str, first: int, last: int) -> list[str]:
+        warnings = []
+        for boundary in (first, last):
+            active = [event for event in self.events.values() if event.start_frame < boundary < event.end_frame]
+            speech = [event.id for event in active if event.type in ("dialogue", "recording")]
+            if speech:
+                warnings.append(f"{title} cuts speech {', '.join(speech)} at sample {boundary}.")
+                effects = [event.id for event in active if event.type == "sfx"]
+                if effects:
+                    warnings.append(f"{title} also cuts overlapping effects {', '.join(effects)} at sample {boundary}.")
+        return warnings
+
+    def pause_ranges(self, protected_pauses: list[str]) -> list[tuple[int, int]]:
+        ranges: list[tuple[int, int]] = []
+        for start, end in sorted((self.events[key].start_frame, self.events[key].end_frame) for key in protected_pauses):
+            if ranges and start <= ranges[-1][1]:
+                ranges[-1] = ranges[-1][0], max(end, ranges[-1][1])
+            else:
+                ranges.append((start, end))
+        return ranges
 
 
 def read_timing(workspace: VideoWorkspace, build_id: str) -> Timing:
@@ -238,6 +269,8 @@ def resolve_storyboard(workspace: VideoWorkspace) -> ResolvedStoryboard:
                 raise _invalid(document, ("shots", index, "references", ref_index), f"unknown visual reference ID {reference!r}.")
         starts.append(start)
     shots = [TimedShot(shot, start, end) for shot, start, end in zip(plan.shots, starts, [*starts[1:], last])]
+    if plan.thumbnail_shot is not None and plan.thumbnail_shot not in ids:
+        raise _invalid(document, ("thumbnail_shot",), f"unknown shot ID {plan.thumbnail_shot!r}.")
 
     ids.clear()
     clips = []
@@ -250,17 +283,8 @@ def resolve_storyboard(workspace: VideoWorkspace) -> ResolvedStoryboard:
             raise _invalid(document, ("clips", index), f"clip {clip.id!r} is outside the storyboard range.")
         clips.append(TimedClip(clip, start, end))
 
-    warnings = []
-    spans = [("Storyboard range", first, last)]
-    spans.extend((item.clip.id, item.start_frame, item.end_frame) for item in clips)
-    for title, start, end in spans:
-        for boundary in (start, end):
-            active = [event for event in timing.events.values() if event.start_frame < boundary < event.end_frame]
-            speech = [event.id for event in active if event.type in ("dialogue", "recording")]
-            if speech:
-                warnings.append(f"{title} cuts speech {', '.join(speech)} at sample {boundary}.")
-                effects = [event.id for event in active if event.type == "sfx"]
-                if effects:
-                    warnings.append(f"{title} also cuts overlapping effects {', '.join(effects)} at sample {boundary}.")
+    warnings = timing.cut_warnings("Storyboard range", first, last)
+    for item in clips:
+        warnings.extend(timing.cut_warnings(item.clip.id, item.start_frame, item.end_frame))
 
     return ResolvedStoryboard(plan, timing, first, last, shots, clips, warnings)

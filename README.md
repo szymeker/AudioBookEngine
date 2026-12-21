@@ -151,15 +151,14 @@ Run `generate DEMO --fake` to fill missing test takes or `retake DEMO F001 --fak
 
 ## Optional ElevenLabs synthesis
 
-Set `mode: hybrid` or `mode: automatic` and give each character that can be synthesized a `voice` set to its ElevenLabs voice ID. Add the synthesis and budget settings to `project.yaml`. Replace the placeholders with the verified rate, its date and the approved episode cap.
+Set `mode: hybrid` or `mode: automatic` and give each character that can be synthesized a `voice` set to its ElevenLabs voice ID. Add the synthesis and budget settings to `project.yaml`. With `provider: elevenlabs`, omitting `model` selects Eleven v4 (`eleven_v4`). Replace the placeholders with the verified rate, its date and the approved episode cap.
 
 ```yaml
 synthesis:
   provider: elevenlabs
-  model: eleven_multilingual_v2
   request_format: wav_24000
   rates:
-    eleven_multilingual_v2:
+    eleven_v4:
       as_of: "YYYY-MM-DD"
       credits_per_character: "ACCOUNT_RATE"
 budget:
@@ -384,10 +383,55 @@ images:
     orientation: landscape
     source: Generated from approved project references
     rights: Approved for this production
+    rights_scope: release
     references: [bridge]
 ```
 
 Import accepts fully decodable PNG or JPEG files up to 32 MiB and 40 million pixels. Orientations are `landscape` and `portrait`, with proportions within a factor of 1.25 of 16:9 or 9:16, respectively. Apply EXIF rotation before importing. The first version becomes selected, and subsequent versions are available through `video select`. Reimporting identical bytes and metadata preserves the index. To complete provenance or clear `review_required`, reimport the same bytes with the updated fields. Valid files in a mixed batch are imported, and the command exits with an error if any item was rejected.
+
+## Render a local video preview
+
+```bash
+./audiobook --project /path/to/project video preview EPISODE --from D001 --until D008
+./audiobook --project /path/to/project video preview EPISODE --clip CLIP_ID
+./audiobook --project /path/to/project video preview EPISODE --from D010 --until D012 --orientation portrait
+```
+
+The range defaults to the storyboard range. `--from` and `--until` select event starts, with an exclusive end. `--clip` uses the range of a named storyboard clip and defaults to portrait. Each run prints the path to a new directory under `output/video/preview` with `preview.mp4` and `report.json`. The report records the source build, sample range, shot cuts, selected image versions, placeholders and render time.
+
+Previews use 30 fps at 960 × 540 in landscape or 540 × 960 in portrait, with H.264 and stereo AAC. The audio is cut at the source sample boundaries. Cuts appear on the first video frame at or after their anchors. A missing image or missing portrait composition produces a labeled placeholder. For motion, `start_crop` and `end_crop` are normalized within the selected composition. A protected pause freezes motion and suppresses captions until the pause ends.
+
+Landscape previews include `subtitles.srt`. Portrait previews burn in up to two lines at once with the bundled Lato font. Only dialogue and recordings fully inside the excerpt are captioned. Longer captions receive approximate timing based on text length. A clip with `captions: none` disables captions. The preview sizes are for local review.
+
+## Build local video candidates
+
+```bash
+./audiobook --project /path/to/project video build EPISODE
+./audiobook --project /path/to/project video build EPISODE --targets spotify,shorts --clip CLIP_ID
+./audiobook --project /path/to/project video build EPISODE --targets youtube,spotify,shorts
+```
+
+`youtube` is the default profile and requires a storyboard spanning the entire audio release. Omit `range` and start the first shot at `at: 0` to include the opening and the full tail. The build produces a 1920 × 1080 MP4, `subtitles.srt`, and a 1280 × 720 `thumbnail.jpg`. Set `thumbnail_shot: SHOT_ID` in `video.yaml` to use that shot's starting composition. Otherwise the thumbnail uses the first shot.
+
+`spotify` and `shorts` produce 1080 × 1920 MP4s using storyboard clips with the matching target. A profile selects its sole matching clip automatically. Use `--clip` when there are several matches. The selected ID must target each requested vertical profile. Spotify requires a clip of 15–90 seconds with burned-in captions and an MP4 up to 1 GB. When the same clip targets both profiles, the build encodes it once.
+
+All three profiles use 30 fps H.264 and stereo AAC at 48 kHz. The renderer requires usable artwork for every shot in the requested outputs and keeps the selected source audio range. Use `video preview` to review plans with missing illustrations.
+
+A completed build lives in `output/video/build/VIDEO_ID`. Its ID records the source audio release, resolved edit, selected artwork with its provenance, captions, font and renderer profile. Repeating the same build verifies and reuses the candidate. Unselected illustration variants and working notes leave that ID intact.
+
+Open the MP4s and the shot grids before approving. The report records the measured stream formats, frame counts, sampled audio comparisons against the master and locations of decoded review frames. The manifest contains the input provenance, artwork rights to confirm and checksums for every deliverable. For episode-specific title, description and platform settings, add a `publishing` mapping to `video.yaml` with `title`, `clip_title`, `description` and optional `audience` and `ai_disclosure`. The build includes these suggestions in `publishing.md`.
+
+## Approve and export video
+
+```bash
+./audiobook --project /path/to/project video status EPISODE --video VIDEO_ID --json
+./audiobook --project /path/to/project video approve EPISODE --video VIDEO_ID --reviewer "Producer Name"
+./audiobook --project /path/to/project video release EPISODE --video VIDEO_ID
+```
+
+Artwork defaults to `rights_scope: review` for local evaluation. After verifying release rights, record the source and terms in `source` and `rights`, set `rights_scope: release` and clear any `review_required` flag. Reimport the selected bytes with the updated metadata and build the candidate again. Changing the rights text without specifying a scope restores the review scope.
+
+Approval records the reviewer, date and checksums of the candidate they watched. Approval and export both require current inputs, complete files and release rights for every used illustration. Export verifies the staged files again, then publishes the whole local package atomically under `output/video/release/VIDEO_ID`. Find upload assets in `media` and the manifest, approval, technical report, shot grids and publishing notes in `review`.
 
 ## Run tests
 

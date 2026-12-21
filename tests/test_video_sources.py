@@ -1,5 +1,8 @@
 import json
+import shutil
+import subprocess
 from hashlib import file_digest, sha256
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -19,12 +22,12 @@ def exported_audio(tmp_path):
     staged = output / "staged"
     staged.mkdir(parents=True)
 
-    def create(*, frames=480, rate=48000, approved_build=None, events=None, subtitles="fixture"):
+    def create(*, frames=480, rate=48000, approved_build=None, events=None, subtitles="fixture", samples=None):
         timeline = {"schema_version": 1, "episode": "EP", "sample_rate": rate, "total_frames": frames}
         if events is not None:
             timeline["events"] = events
         (staged / "timeline.json").write_text(json.dumps(timeline), encoding="utf-8")
-        sf.write(staged / "master.wav", np.zeros((480, 2)), 48000, subtype="PCM_24")
+        sf.write(staged / "master.wav", np.zeros((480, 2)) if samples is None else samples, 48000, subtype="PCM_24")
         for name in (
             "distribution.mp3", "preview.mp3", "pre-master.wav", "transcript.txt",
             "qc-report.json", "qc-report.html",
@@ -247,3 +250,301 @@ def test_import_rejects_corruption_and_escape_but_keeps_valid_batch_items(storyb
     report = json.loads(run("status", "--json").output)
     assert report["images"][0]["selected"] == sha256(outside.read_bytes()).hexdigest()
     assert report["images"][1]["selected"] is None
+
+
+@pytest.mark.skipif(not all(shutil.which(tool) for tool in ("ffmpeg", "ffprobe")), reason="video tools are required")
+def test_preview_uses_sample_bounds_and_never_reveals_early(exported_audio, tmp_path):
+    Image = pytest.importorskip("PIL.Image")
+    ImageDraw = pytest.importorskip("PIL.ImageDraw")
+    project, create = exported_audio
+    wave = np.random.default_rng(12).uniform(-0.2, 0.2, 36020)
+    wave = np.convolve(wave, np.ones(21) / 21, mode="valid")
+    events = [
+        ("D1", "dialogue", 400, 7000), ("FX", "sfx", 8201, 11000), ("P", "pause", 13000, 25800),
+        ("D2", "dialogue", 25800, 33000), ("D3", "dialogue", 34723, 36000),
+    ]
+    release = create(
+        frames=len(wave), samples=np.column_stack([wave, wave]),
+        events=[
+            {"id": key, "type": kind, "scene_id": "S1", "start_frame": start, "end_frame": end}
+            for key, kind, start, end in events
+        ],
+        subtitles=(
+            "1\n00:00:00,008 --> 00:00:00,146\nLis: Żółć &lt;?&gt;\n\n"
+            "2\n00:00:00,537 --> 00:00:00,688\nLis: Odpowiedź\n\n"
+            "3\n00:00:00,723 --> 00:00:00,750\nLis: Po wycinku\n"
+        ),
+    )
+    plan = {
+        "schema_version": 1, "episode": "EP", "audio_build_id": release.name,
+        "shots": [
+            {"id": "V1", "at": 0, "image": "flat", "portrait_crop": [0.34, 0, 0.316, 1]},
+            {"id": "V2", "at": "FX", "image": "bent", "portrait_crop": [0.34, 0, 0.316, 1],
+             "motion": "push_in", "end_crop": [0.1, 0.1, 0.8, 0.8]},
+            {"id": "V3", "at": "D2", "image": "missing", "portrait_image": "answer", "reveal_at": "D2"},
+        ],
+        "clips": [{"id": "pilot", "from": "D1", "until": "D3", "targets": ["shorts"]}],
+        "protected_pauses": ["P"],
+    }
+    plan_path = release.parent.parent / "video.yaml"
+    plan_path.write_text(yaml.safe_dump(plan), encoding="utf-8")
+    batch = tmp_path / "batch"
+    batch.mkdir()
+    Image.new("RGB", (160, 90), "red").save(batch / "flat.png")
+    bent = Image.new("RGB", (160, 90), "#00d000")
+    ImageDraw.Draw(bent).rectangle((63, 23, 91, 67), fill="#003000")
+    bent.save(batch / "bent.png")
+    Image.new("RGB", (90, 160), "blue").save(batch / "answer.png")
+    manifest = batch / "images.yaml"
+    manifest.write_text(
+        "schema_version: 1\nepisode: EP\nimages:\n"
+        "  - {id: flat, file: flat.png, orientation: landscape}\n"
+        "  - {id: bent, file: bent.png, orientation: landscape}\n"
+        "  - {id: answer, file: answer.png, orientation: portrait}\n",
+        encoding="utf-8",
+    )
+
+    def run(*args, selected_project=project):
+        result = CliRunner().invoke(app, ["--project", str(selected_project), "video", args[0], "EP", *args[1:]])
+        assert result.exit_code == 0, (result.output, result.exception)
+        return result.output.strip()
+
+    audio_before = {file.name: sha256(file.read_bytes()).hexdigest() for file in release.iterdir()}
+    run("import", "--manifest", str(manifest))
+    portrait = Path(run("preview", "--clip", "pilot"))
+    landscape = Path(run("preview", "--from", "D1", "--until", "D3"))
+    subtitles = (landscape / "subtitles.srt").read_text()
+    assert "00:00:00,000 --> 00:00:00,137\nLis: Żółć &lt;?&gt;" in subtitles
+    assert "Po wycinku" not in subtitles
+    report = json.loads((landscape / "report.json").read_text())
+    assert report["shots"][-1]["placeholder"]
+    assert any("missing image missing" in warning for warning in report["warnings"])
+    report = json.loads((portrait / "report.json").read_text())
+    assert [shot["first_video_frame"] for shot in report["shots"]] == [0, 5, 16]
+    assert all(not shot["placeholder"] for shot in report["shots"])
+    media = str(portrait / "preview.mp4")
+    probe = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-show_streams", "-of", "json", media]))
+    video, audio = probe["streams"]
+    assert (video["codec_name"], video["width"], video["height"], video["nb_frames"]) == ("h264", 540, 960, "22")
+    assert (audio["codec_name"], audio["channels"], audio["sample_rate"], audio["duration_ts"]) == ("aac", 2, "48000", 34323)
+    pixels = subprocess.check_output([
+        "ffmpeg", "-v", "error", "-i", media, "-an", "-vf", "scale=270:480", "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
+    ])
+    frames = np.frombuffer(pixels, dtype=np.uint8).reshape((-1, 480, 270, 3))
+    assert frames[4, 50, 50, 0] > 200
+    assert frames[5, 50, 50, 1] > 150
+    assert frames[15, 50, 50, 2] < 15
+    assert frames[16, 50, 50, 2] > 200
+    assert np.abs(frames[8].astype(int) - frames[15]).mean() < 2
+    assert frames[0, 325:400].min(axis=2).max() > 150
+    assert frames[8, 325:400].min(axis=2).max() < 80
+    decoded = subprocess.check_output(["ffmpeg", "-v", "error", "-i", media, "-vn", "-f", "f32le", "-"])
+    samples = np.frombuffer(decoded, dtype="<f4").reshape((-1, 2))[:audio["duration_ts"], 0]
+    expected = wave[400:34723]
+    for window in (slice(0, 2400), slice(-2400, None)):
+        assert np.corrcoef(samples[window], expected[window])[0, 1] > 0.9
+    assert {file.name: sha256(file.read_bytes()).hexdigest() for file in release.iterdir()} == audio_before
+    assert plan_path.read_text() == yaml.safe_dump(plan)
+
+    other_project = tmp_path / "second-project"
+    shutil.copytree(release, other_project / release.relative_to(project))
+    shutil.copyfile(project / "project.yaml", other_project / "project.yaml")
+    shutil.copyfile(plan_path, other_project / plan_path.relative_to(project))
+    other_preview = Path(run("preview", "--clip", "pilot", selected_project=other_project))
+    assert other_preview.is_relative_to(other_project)
+    other_report = json.loads((other_preview / "report.json").read_text())
+    assert all(shot["placeholder"] for shot in other_report["shots"])
+
+
+@pytest.mark.skipif(not all(shutil.which(tool) for tool in ("ffmpeg", "ffprobe")), reason="video tools are required")
+def test_build_profiles_validate_only_their_own_inputs(exported_audio, tmp_path):
+    Image = pytest.importorskip("PIL.Image")
+    project, create = exported_audio
+    release = create(
+        frames=6500, samples=np.zeros((6500, 2)),
+        events=[
+            {"id": "D1", "scene_id": "S1", "type": "dialogue", "start_frame": 100, "end_frame": 1500},
+            {"id": "D2", "scene_id": "S1", "type": "dialogue", "start_frame": 3200, "end_frame": 5800},
+        ],
+        subtitles="1\n00:00:00,002 --> 00:00:00,032\nPytanie\n\n"
+                  "2\n00:00:00,066 --> 00:00:00,121\nOdpowiedź\n",
+    )
+    plan_path = release.parent.parent / "video.yaml"
+    clip = {"id": "first", "from": "D1", "until": "D2", "targets": ["spotify", "shorts"]}
+    plan = {
+        "schema_version": 1, "episode": "EP", "audio_build_id": release.name,
+        "shots": [
+            {"id": "V1", "at": 0, "image": "opening", "portrait_image": "vertical"},
+            {"id": "V2", "at": "D2", "image": "answer"},
+        ],
+        "clips": [clip, {**clip, "id": "second", "targets": ["shorts"]}],
+        "thumbnail_shot": "V2",
+    }
+    plan_path.write_text(yaml.safe_dump(plan))
+    for name, size, color in (
+        ("opening", (160, 90), "red"), ("answer", (160, 90), "blue"), ("vertical", (90, 160), "red"),
+    ):
+        Image.new("RGB", size, color).save(tmp_path / f"{name}.png")
+    manifest = tmp_path / "images.yaml"
+    manifest.write_text(
+        "schema_version: 1\nepisode: EP\nimages:\n"
+        "  - {id: opening, file: opening.png, orientation: landscape}\n"
+        "  - {id: answer, file: answer.png, orientation: landscape}\n",
+        encoding="utf-8",
+    )
+
+    def run(command, *args):
+        return CliRunner().invoke(app, ["--project", str(project), "video", command, "EP", *args])
+
+    def probe(movie):
+        return json.loads(subprocess.check_output([
+            "ffprobe", "-v", "error", "-show_streams", "-of", "json", str(movie),
+        ]))["streams"]
+
+    result = run("import", "--manifest", str(manifest))
+    assert result.exit_code == 0, result.output
+    for args, message in (
+        (("--targets", "shorts"), "Choose one shorts clip"),
+        (("--targets", "shorts", "--clip", "first"), "missing usable portrait artwork"),
+        (("--targets", "spotify", "--clip", "first"), "must be 15–90 seconds long"),
+    ):
+        result = run("build", *args)
+        assert result.exit_code == 1
+        assert message in result.output
+    assert not (release.parent / "video" / "build").exists()
+
+    result = run("build")
+    assert result.exit_code == 0, (result.output, result.exception)
+    youtube = Path(result.output.strip())
+    video, audio = probe(youtube / "youtube.mp4")
+    assert (video["width"], video["height"], video["nb_frames"]) == (1920, 1080, "5")
+    assert audio["duration_ts"] == 6500
+    assert "Odpowiedź" in (youtube / "subtitles.srt").read_text()
+    with Image.open(youtube / "thumbnail.jpg") as thumbnail:
+        assert thumbnail.size == (1280, 720)
+        assert thumbnail.getpixel((640, 360))[2] > 240
+
+    manifest.write_text(
+        "schema_version: 1\nepisode: EP\nimages:\n"
+        "  - {id: vertical, file: vertical.png, orientation: portrait}\n",
+        encoding="utf-8",
+    )
+    result = run("import", "--manifest", str(manifest))
+    assert result.exit_code == 0, result.output
+    result = run("build", "--targets", "shorts", "--clip", "second")
+    assert result.exit_code == 0, (result.output, result.exception)
+    shorts = Path(result.output.strip())
+    video, audio = probe(shorts / "shorts.mp4")
+    assert (video["width"], video["height"], video["nb_frames"]) == (1080, 1920, "2")
+    assert audio["duration_ts"] == 3100
+    assert json.loads((shorts / "report.json").read_text())["targets"]["shorts"]["clip"] == "second"
+
+    plan["range"] = {"from": 0, "until": {"event": "D2", "point": "end"}}
+    plan_path.write_text(yaml.safe_dump(plan))
+    result = run("build")
+    assert result.exit_code == 1
+    assert "covering the entire audio release" in result.output
+
+
+@pytest.mark.skipif(not all(shutil.which(tool) for tool in ("ffmpeg", "ffprobe")), reason="video tools are required")
+def test_video_package_approval_checks_rights_files_and_project(exported_audio, tmp_path, monkeypatch):
+    Image = pytest.importorskip("PIL.Image")
+    from audiobook_engine.video import build as video_build
+
+    project, create = exported_audio
+    frames = 12000
+    time = np.arange(frames) / 48000
+    samples = np.stack((0.3 * np.sin(2 * np.pi * 440 * time), 0.2 * np.sin(2 * np.pi * 720 * time)), axis=1)
+    audio = create(frames=frames, samples=samples, events=[], subtitles="")
+    episode = audio.parent.parent
+    plan_path = episode / "video.yaml"
+    plan = {"schema_version": 1, "episode": "EP", "audio_build_id": audio.name,
+            "shots": [{"id": "V1", "at": 0, "image": "opening"}]}
+    plan_path.write_text(yaml.safe_dump(plan))
+    manifest_path = tmp_path / "images.yaml"
+    image = {"id": "opening", "file": "red.png", "orientation": "landscape", "source": "Test artwork",
+             "rights": "Available for local review"}
+    for color in ("red", "blue"):
+        Image.new("RGB", (160, 90), color).save(tmp_path / f"{color}.png")
+
+    def run(command, *args, root=project, expect=None):
+        result = CliRunner().invoke(app, ["--project", str(root), "video", command, "EP", *args])
+        if expect is not None:
+            assert result.exit_code == 1, (result.output, result.exception)
+            assert expect in result.output
+        else:
+            assert result.exit_code == 0, (result.output, result.exception)
+        return result.output.strip()
+
+    def import_artwork(**changes):
+        manifest_path.write_text(yaml.safe_dump({"schema_version": 1, "episode": "EP", "images": [{**image, **changes}]}))
+        run("import", "--manifest", str(manifest_path))
+
+    import_artwork()
+    review = Path(run("build"))
+    status = json.loads(run("status", "--video", review.name, "--json"))
+    assert status["rights_issues"] == ["opening"]
+    run("approve", "--video", review.name, "--reviewer", "Producer", expect="release rights")
+    run("release", "--video", review.name, expect="release rights")
+
+    import_artwork(rights="Test release allowed", rights_scope="release")
+    run("status", "--video", review.name, expect="stale")
+    candidate = Path(run("build"))
+    assert candidate.name != review.name
+    assert (candidate / "youtube-shots.jpg").is_file()
+    run("release", "--video", candidate.name, expect="no recorded approval")
+    approval = Path(run("approve", "--video", candidate.name, "--reviewer", "Producer"))
+    assert approval == Path(run("approve", "--video", candidate.name, "--reviewer", "Producer"))
+    assert json.loads(approval.read_text())["files"]["youtube.mp4"]
+    run("approve", "--video", candidate.name, "--reviewer", "Someone else", expect="already approved")
+
+    other = tmp_path / "other-project"
+    other.mkdir()
+    shutil.copyfile(project / "project.yaml", other / "project.yaml")
+    shutil.copytree(project / "story", other / "story", ignore=shutil.ignore_patterns("approvals"))
+    run("release", "--video", candidate.name, root=other, expect="no recorded approval")
+
+    original_copy = shutil.copyfile
+    with monkeypatch.context() as patch:
+        def disk_full(source, destination, *args, **kwargs):
+            if destination.parent.name == "media":
+                raise OSError("test disk full")
+            return original_copy(source, destination, *args, **kwargs)
+
+        patch.setattr(shutil, "copyfile", disk_full)
+        run("release", "--video", candidate.name, expect="test disk full")
+    release_root = candidate.parent.parent / "release"
+    assert not list(release_root.iterdir())
+
+    released = Path(run("release", "--video", candidate.name))
+    assert released == Path(run("release", "--video", candidate.name))
+    assert {path.name for path in (released / "media").iterdir()} == {"youtube.mp4", "subtitles.srt", "thumbnail.jpg"}
+    assert (released / "review" / "approval.json").exists()
+    media = (released / "media" / "youtube.mp4").read_bytes()
+    movie = candidate / "youtube.mp4"
+    movie.write_bytes(media + b"changed")
+    run("release", "--video", candidate.name, expect="checksum mismatch")
+    movie.write_bytes(media)
+
+    import_artwork(rights="Test release allowed", notes="A note for the illustrator")
+    import_artwork(file="blue.png")
+    assert Path(run("build")) == candidate
+    replacement = sha256((tmp_path / "blue.png").read_bytes()).hexdigest()
+    original = sha256((tmp_path / "red.png").read_bytes()).hexdigest()
+    original_render = video_build.render_video
+
+    def change_selection(*args, **kwargs):
+        report = original_render(*args, **kwargs)
+        run("select", "opening", original)
+        return report
+
+    run("select", "opening", replacement)
+    with monkeypatch.context() as patch:
+        patch.setattr(video_build, "render_video", change_selection)
+        run("build", expect="inputs changed during rendering")
+    assert set(candidate.parent.iterdir()) == {candidate, review}
+
+    run("select", "opening", replacement)
+    run("release", "--video", candidate.name, expect="stale")
+    assert (released / "media" / "youtube.mp4").read_bytes() == media
+    assert set(release_root.iterdir()) == {released}

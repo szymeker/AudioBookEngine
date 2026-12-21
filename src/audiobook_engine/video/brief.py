@@ -1,47 +1,22 @@
 """Prepare a reproducible handoff from an archived audio release."""
 
 import csv
-import re
 from hashlib import sha256
-from html import unescape
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from audiobook_engine.output import publish_directory
 from audiobook_engine.release import read_exported_release_manifest
-from audiobook_engine.release_report import _srt_time
 from audiobook_engine.script import Production
 from audiobook_engine.script_input import InputFile, ScriptError, YamlInput, markdown_source_name
+from audiobook_engine.video.captions import archived_speech
 from audiobook_engine.video.images import read_image
 from audiobook_engine.video.status import video_status
 from audiobook_engine.video.storyboard import AudioEvent, Span, Storyboard, Timing, read_timing, resolve_storyboard
 from audiobook_engine.video.workspace import (
     VideoError, VideoWorkspace, contained_file, managed_path, read_references, read_yaml, yaml_bytes,
 )
-
-
-def _speech(timing: Timing) -> dict[str, str]:
-    path = timing.source.directory / "subtitles.srt"
-    text = path.read_text(encoding="utf-8-sig").strip()
-    cues = re.split(r"\n[ \t]*\n", text) if text else []
-    events = [
-        event for event in sorted(timing.events.values(), key=lambda event: event.start_frame)
-        if event.type in ("dialogue", "recording")
-    ]
-    if len(cues) != len(events):
-        raise VideoError("Archived subtitles do not match the number of dialogue and recording events.")
-    lines = {}
-    rate = timing.source.sample_rate
-    for index, (cue, event) in enumerate(zip(cues, events), start=1):
-        fields = cue.splitlines()
-        start = event.start_frame * 1000 // rate
-        end = (event.end_frame * 1000 + rate - 1) // rate
-        expected = f"{_srt_time(start)} --> {_srt_time(end)}"
-        if len(fields) < 3 or fields[:2] != [str(index), expected]:
-            raise VideoError(f"Archived subtitle {index} does not match the timing of event {event.id!r}.")
-        lines[event.id] = unescape("\n".join(fields[2:]))
-    return lines
 
 
 def _directions(workspace: VideoWorkspace, timing: Timing, events: list[AudioEvent]) -> dict[str, list[str]] | None:
@@ -116,7 +91,7 @@ def prepare_brief(
 ) -> Path:
     timing = read_timing(workspace, build_id)
     first, last = timing.span(span)
-    speech = _speech(timing)
+    speech = archived_speech(timing)
     events = sorted(timing.events.values(), key=lambda event: event.start_frame)
     in_range = [
         event for event in events

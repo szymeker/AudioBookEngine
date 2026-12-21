@@ -26,6 +26,7 @@ ImageFormat = Literal["png", "jpg"]
 class ImageMetadata(StrictModel):
     source: NonBlank | None = None
     rights: NonBlank | None = None
+    rights_scope: Literal["review", "release"] = "review"
     references: list[Identifier] = Field(default_factory=list)
     notes: NonBlank | None = None
     review_required: bool = False
@@ -150,7 +151,7 @@ def _image_path(workspace: VideoWorkspace, digest: str, version: ImageVersion) -
     return workspace.path("artwork", "video", "images", f"{digest}.{version.format}")
 
 
-def verify_image(workspace: VideoWorkspace, digest: str, version: ImageVersion) -> None:
+def verify_image(workspace: VideoWorkspace, digest: str, version: ImageVersion) -> Path:
     path = _image_path(workspace, digest, version)
     if not path.is_file():
         raise FileNotFoundError(f"{path.name}: imported image file is missing.")
@@ -159,6 +160,7 @@ def verify_image(workspace: VideoWorkspace, digest: str, version: ImageVersion) 
     with path.open("rb") as stream:
         if file_digest(stream, "sha256").hexdigest() != digest:
             raise VideoError(f"{path.name}: imported image checksum has changed.")
+    return path
 
 
 def import_images(workspace: VideoWorkspace, manifest_path: Path) -> list[ImportResult]:
@@ -203,7 +205,10 @@ def _import_image(workspace: VideoWorkspace, index: ImageIndex, entry: ImportEnt
     image = index.images.get(entry.id)
     previous = image.versions.get(digest) if image else None
     metadata = previous.model_dump(include=set(ImageMetadata.model_fields)) if previous else {}
-    metadata.update(entry.model_dump(include=set(ImageMetadata.model_fields), exclude_unset=True, exclude_none=True))
+    updates = entry.model_dump(include=set(ImageMetadata.model_fields), exclude_unset=True, exclude_none=True)
+    if previous and "rights" in updates and updates["rights"] != previous.rights and "rights_scope" not in updates:
+        updates["rights_scope"] = "review"
+    metadata.update(updates)
     version = ImageVersion(format=image_format, orientation=entry.orientation, width=width, height=height, **metadata)
     path = _image_path(workspace, digest, version)
     if path.exists():

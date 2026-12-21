@@ -70,7 +70,7 @@ def _image_gaps(
     return available, gaps
 
 
-def _valid_portrait_crop(crop: list[float] | None, version: ImageVersion | None) -> bool:
+def valid_portrait_crop(crop: list[float] | None, version: ImageVersion | None) -> bool:
     if crop is None or version is None:
         return False
     _, _, width, height = crop
@@ -113,7 +113,7 @@ def video_status(workspace: VideoWorkspace, storyboard: ResolvedStoryboard | Non
         portrait = shot.portrait_image
         if portrait is not None and available[portrait] is not None:
             continue
-        if _valid_portrait_crop(shot.portrait_crop, available[shot.image]):
+        if valid_portrait_crop(shot.portrait_crop, available[shot.image]):
             continue
         gaps.append(Gap(
             "missing_portrait", "Provide a usable portrait image or a 9:16 crop of the selected landscape image.",

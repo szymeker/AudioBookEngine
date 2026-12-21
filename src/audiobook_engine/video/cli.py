@@ -14,7 +14,7 @@ from audiobook_engine.project import ProjectError
 from audiobook_engine.script_input import ScriptError
 from audiobook_engine.video.workspace import VideoError, VideoWorkspace
 
-video = typer.Typer(help="Prepare a storyboard and artwork from an exported audio release.", no_args_is_help=True)
+video = typer.Typer(help="Plan and render illustrated video from an exported audio release.", no_args_is_help=True)
 
 
 @contextmanager
@@ -177,10 +177,100 @@ def select(context: typer.Context, episode: str, image_id: str, sha256: str) -> 
 
 
 @video.command()
-def status(context: typer.Context, episode: str, as_json: JsonOption = False) -> None:
-    """List image selections, available variants and gaps for this episode."""
+def status(
+    context: typer.Context,
+    episode: str,
+    as_json: JsonOption = False,
+    video_id: Annotated[str | None, typer.Option("--video", help="Verify a rendered candidate and its approval.")] = None,
+) -> None:
+    """List artwork gaps or verify a rendered candidate."""
     from audiobook_engine.video.status import video_status
 
     with _video_errors(episode):
-        report = video_status(VideoWorkspace.open(episode, context.obj))
+        workspace = VideoWorkspace.open(episode, context.obj)
+        if video_id is not None:
+            from audiobook_engine.video.package import candidate_status
+
+            candidate = candidate_status(workspace, video_id)
+            if as_json:
+                typer.echo(json.dumps(candidate, ensure_ascii=False, indent=2))
+            else:
+                typer.echo(f"{episode} · {video_id}")
+                approval = candidate["approval"]
+                typer.echo(f"Approved by {approval['reviewer']}." if approval else "Awaiting approval.")
+                if candidate["rights_issues"]:
+                    typer.echo("Artwork to clear for release: " + ", ".join(candidate["rights_issues"]))
+            return
+        report = video_status(workspace)
     _show_status(report, as_json)
+
+
+@video.command()
+def preview(
+    context: typer.Context,
+    episode: str,
+    from_event: Annotated[str | None, typer.Option("--from", help="First event ID to include.")] = None,
+    until: Annotated[str | None, typer.Option(help="Event ID at the exclusive end of the range.")] = None,
+    clip: Annotated[str | None, typer.Option(help="Use the range and caption setting of this storyboard clip.")] = None,
+    orientation: Annotated[str | None, typer.Option(help="Landscape or portrait. A named clip defaults to portrait.")] = None,
+) -> None:
+    """Render a local MP4 preview using the storyboard and verified audio."""
+    from pydantic import ValidationError
+
+    from audiobook_engine.video.preview import render_preview
+    from audiobook_engine.video.storyboard import Span
+
+    if (from_event is None) != (until is None):
+        raise typer.BadParameter("--from and --until must be provided together.")
+    if clip is not None and from_event is not None:
+        raise typer.BadParameter("Choose --clip or --from and --until.")
+    if orientation not in (None, "landscape", "portrait"):
+        raise typer.BadParameter("Choose landscape or portrait.", param_hint="--orientation")
+    try:
+        span = Span.model_validate({"from": from_event, "until": until}) if from_event is not None else None
+    except ValidationError as exc:
+        raise typer.BadParameter("--from and --until require valid event IDs.") from exc
+    with _video_errors(episode):
+        workspace = VideoWorkspace.open(episode, context.obj)
+        typer.echo(str(render_preview(workspace, span, orientation, clip)))
+
+
+@video.command()
+def build(
+    context: typer.Context,
+    episode: str,
+    targets: Annotated[str, typer.Option(help="Comma-separated output profiles: youtube, spotify, shorts.")] = "youtube",
+    clip: Annotated[str | None, typer.Option(help="Select this storyboard clip for each requested vertical profile.")] = None,
+) -> None:
+    """Render a local candidate in the requested output profiles."""
+    from audiobook_engine.video.build import build_video
+
+    with _video_errors(episode):
+        workspace = VideoWorkspace.open(episode, context.obj)
+        typer.echo(str(build_video(workspace, tuple(target.strip() for target in targets.split(",")), clip)))
+
+
+VideoIdOption = Annotated[str, typer.Option("--video", help="Full video candidate ID.")]
+
+
+@video.command()
+def approve(
+    context: typer.Context,
+    episode: str,
+    video_id: VideoIdOption,
+    reviewer: Annotated[str, typer.Option(help="Name of the reviewer who watched the candidate.")],
+) -> None:
+    """Record the producer's approval of a verified candidate."""
+    from audiobook_engine.video.package import approve_video
+
+    with _video_errors(episode):
+        typer.echo(str(approve_video(VideoWorkspace.open(episode, context.obj), video_id, reviewer)))
+
+
+@video.command()
+def release(context: typer.Context, episode: str, video_id: VideoIdOption) -> None:
+    """Export an approved candidate as a complete local package."""
+    from audiobook_engine.video.package import release_video
+
+    with _video_errors(episode):
+        typer.echo(str(release_video(VideoWorkspace.open(episode, context.obj), video_id)))
