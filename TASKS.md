@@ -145,6 +145,9 @@ See the [backend review](docs/backend-review.md) for the engine entry points, ve
 - [ ] **11D.3** Add dissolves with reveal protection, manual caption timing and text edits, and a reusable render cache.
 - [x] **11E.1** Verify candidate media, record stable build IDs and rights, and [approve and export a local package](README.md#approve-and-export-video). Tested with synthetic audio and artwork, including interrupted staging, stale candidates, checksum mismatches and separate projects with the same episode ID.
 - [ ] **11E.2** Record release rights for the S01E02 V3 artwork, review the candidate and export the first approved production package.
+- [x] **11G.1** Verified draft video from the registered v4 audio releases on an isolated project copy. `TRAILER` (`ea59bee1e429`, 39.061 s) preserves the two-second pause. `PROLOG` (`824b0f00d153`, 123.603 s) holds the shot through the pause before the third chair, cuts on that effect, and has a 28.134 s portrait excerpt ending before the first reveal. Studio API preview reports match the CLI reports. Added the [Studio review workflow and release checklist](docs/studio-api.md#review-a-trailer-or-prologue).
+- [x] **11G.2** The producer accepted the illustrated trailer (`0c2b61a421e2`) and prologue (`f6e60b03e0006`) for local review. Verified both video orientations against the approved audio and checked the decoded cut at 1:57.100 for the third chair.
+- [ ] **11G.3** Verify a second story world. Confirm artwork release rights before approving a package for export.
 
 ## Pilot log
 

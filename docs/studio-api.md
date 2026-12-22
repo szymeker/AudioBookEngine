@@ -46,6 +46,19 @@ Select multiple PNG or JPEG files and assign each one to an illustration ID. Stu
 
 **Build candidate** runs the same renderer, checks and output profiles as `audiobook video build`. Review the MP4s, report and shot grids. After confirming artwork release rights, record the reviewer and export the approved package. The package uses the same content ID and files as the CLI. See [Approve and export video](../README.md#approve-and-export-video).
 
+### Review a trailer or prologue
+
+1. Compare the full ID in **Audio source** with the project's release record. Studio and `video sources` read `<episode>/output/<build_id>`. If the approved package lives in a separate production copy, use an isolated copy of the project and place the exported package under that episode's `output/<build_id>`. Verify the ID and, when available, match the distribution MP3 before starting the storyboard.
+2. Use **Prepare brief** to hand off the archived events and selected references. A square cover can serve as a reference for new landscape and portrait artwork. Check the storyboard with a landscape preview and a named portrait clip. Labeled placeholders let you review cuts, pauses and captions before artwork import.
+3. Keep the trailer's inviting final line in the cut. For a prologue with a late reveal, place the reveal shot on the event that makes it audible and protect the preceding pause. For example, use `at: FX014` and `reveal_at: FX014` when that event starts the reveal in the selected export. End the promotional excerpt before the reveal and check that its boundaries preserve complete lines.
+
+### Video release checklist
+
+- Confirm the source build ID, the full-length mix and the clip boundaries. Watch the shots around the protected pauses and reveals.
+- Watch the vertical MP4 on a phone. Check that the subjects stay in frame and the captions clear the player controls. Check the landscape SRT and thumbnail separately.
+- Resolve missing artwork and review flags. Confirm provenance and release rights for the exact selected image versions, then build the final candidate.
+- Check the report and play the final candidate before recording approval. Check the files under **Release downloads** after the local export. Use the trailer's promotional metadata and the prologue's episode metadata in their respective uploads.
+
 ### Video API
 
 The paths below are relative to `/api/v1/projects/{project_id}/episodes/{episode_id}/video`. Writes use the Studio header. Storyboard and render requests use the storyboard `revision`.
