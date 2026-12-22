@@ -107,6 +107,7 @@ The [runnable synthetic prologue](README.md#try-the-synthetic-prologue) also pas
 - [ ] **09.3 Blocked** The release checks verify media provenance and exclude marked test fixtures and fake-provider takes. Production listening review on headphones and a small speaker requires the approved scripts and recordings.
 - [x] **09.4** Verified the [local release package](README.md#prepare-and-export-a-release) and preservation of the previous release after technical QC and integrity failures.
 - [x] **09.5** Restored a test episode and its take state into a clean workspace. The offline rebuild reproduced the build ID, timeline, transcript, and every decoded master sample with the same tool versions.
+- [ ] **09.6** Detect suspected trailing breaths in individual dialogue takes before mixing. Flag each candidate in the build QC report with its cue ID and time range for listening review. Preserve natural breaths within sentences and keep the audio and cue timing intact. Verify that trailing breaths are flagged and that within-sentence breaths and final consonants are left alone.
 
 ## 10 Web studio
 

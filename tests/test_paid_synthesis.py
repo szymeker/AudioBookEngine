@@ -1,3 +1,4 @@
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -15,6 +16,26 @@ from audiobook_engine.paid_synthesis import run_paid_synthesis
 from audiobook_engine.take_library import TakeError
 
 from paid_support import KEY, MODEL, edit, edit_event, edit_project, records, run, service, workspace
+
+
+def test_elevenlabs_default_model_and_rates_are_resolved_per_project(workspace):
+    default_project = shutil.copytree(workspace, workspace.with_name("default-project"))
+
+    def configure_default(project):
+        synthesis = project["synthesis"]
+        del synthesis["model"]
+        synthesis["rates"]["eleven_v4"] = {"as_of": "2026-12-21", "credits_per_character": "1"}
+
+    edit_project(default_project, configure_default)
+
+    default = run(default_project, "estimate", "DEMO", "F001")
+    explicit = run(workspace, "estimate", "DEMO", "F001")
+    assert default.exit_code == 0, default.output
+    assert explicit.exit_code == 0, explicit.output
+    assert "elevenlabs / eleven_v4" in default.output
+    assert "Estimated credits: 20" in default.output
+    assert f"elevenlabs / {MODEL}" in explicit.output
+    assert "Estimated credits: 10" in explicit.output
 
 
 def test_estimate_and_build_are_offline_and_report_missing_recordings(workspace, service, monkeypatch):

@@ -196,6 +196,13 @@ class SynthesisSettings(StrictModel):
     voice_settings: VoiceSettings = Field(default_factory=dict)
     rates: dict[NonBlank, SynthesisRate] = Field(default_factory=dict)
 
+    @model_validator(mode="before")
+    @classmethod
+    def default_elevenlabs_model(cls, values: object) -> object:
+        if isinstance(values, dict) and values.get("provider") == "elevenlabs" and "model" not in values:
+            return {**values, "model": "eleven_v4"}
+        return values
+
 
 class SynthesisBudget(StrictModel):
     episode_max_credits: dict[Identifier, Annotated[int, Field(gt=0)]] = Field(default_factory=dict)
